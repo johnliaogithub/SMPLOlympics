@@ -1413,3 +1413,9 @@ User: v35's lunges look bigger and more forceful, some too big (one fencer jumpe
 
 - User is right: v35's lunge is bigger and faster than v34's (root +7–8 cm, front toe +7–10 cm, peak speed +18–24%, toe lift +5–8 cm) and hits the same dodger more (67% vs 54%). v34's lunge had shrunk relative to v33; v35 restored it and lifts the front foot higher.
 - Jumps: both feet leave the ground in 1–4% of v35 lunges (v34 0.7%), always briefly (never ≥ 3 steps / 0.1 s). No falls in ~9000 single-exchange lunges, so the jump-and-fall in the clip is rare (or chain-specific); not measured in chains.
+
+### Code provenance (2026-12-08)
+
+- Nothing was committed between v26 and commit e288759, so v27–v35 launched from uncommitted code, and W&B recorded only commit 5f0aed3 with no diff.
+- e288759 reproduces v34, v35 and v35-noanchor (everything added later is off by default; v35-noanchor's code is exactly e288759) and very likely v32/v33 (not verified). The code for v27–v31 is not recoverable.
+- `train_fencing_drills.sh` now saves `git_commit_*.txt` and `git_diff_*.patch` into the run folder at launch and warns when there are uncommitted changes.

@@ -128,6 +128,16 @@ fi
 # EXP_TAG=_x: run a recipe variant in its own folder (e.g. EXP_TAG=_noanchor ANCHOR_W=0 for v35 without the stand anchor)
 EXP_NAME=${EXP_NAME}${EXP_TAG}
 OUTPUT_DIR=output/HumanoidIm/${EXP_NAME}
+# Code provenance: save the commit and any uncommitted changes with the run (W&B only records the commit).
+mkdir -p ${OUTPUT_DIR}
+STAMP=$(date +%Y%m%d_%H%M%S)
+git rev-parse HEAD > ${OUTPUT_DIR}/git_commit_${STAMP}.txt
+git diff HEAD > ${OUTPUT_DIR}/git_diff_${STAMP}.patch
+if [[ -s ${OUTPUT_DIR}/git_diff_${STAMP}.patch ]]; then
+    echo "[git] WARNING: launching with uncommitted changes (saved to ${OUTPUT_DIR}/git_diff_${STAMP}.patch). Commit first."
+else
+    echo "[git] code = commit $(git rev-parse --short HEAD)"
+fi
 
 case "$PHASE" in
   B|b)
