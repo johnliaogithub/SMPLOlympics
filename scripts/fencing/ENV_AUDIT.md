@@ -200,3 +200,15 @@ The following were checked and ruled out:
 - **Verified:** printed the termination heights (only `R_Hand` = 0.30 differs from the default).
 - **Impact:** only the upstream fall rule uses this, i.e. the first ~234 epochs of a fresh run.
   v22's head-height fall termination does not use it.
+
+## E10 — Out-of-bounds (and likely the base hit check) lag one physics step
+- **What:** `HumanoidFencing.post_physics_step` calls `check_game_state()` (out_bound, `sword_hit_list`, win
+  counters) BEFORE `super().post_physics_step()`, which refreshes the sim tensors. So those flags use the previous
+  step's positions.
+- **Verified (2026-11-14, v31 checks):** a per-step geometric side-line count was exactly 2x the number of
+  out-of-bounds resets (82 vs 40); counting from `self.out_bound` matched (40 vs 40). An end-line penalty computed
+  from current positions would be paid on two consecutive steps.
+- **Not verified:** the same one-step delay for `sword_hit_list` (same call site, so likely).
+- **Handled in v31:** the end-line penalty is latched (paid once); exits are counted from `out_bound`.
+- **Proposed fix (changes dynamics of every recipe):** refresh tensors before `check_game_state`, or move the call after.
+

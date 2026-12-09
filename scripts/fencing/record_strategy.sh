@@ -1,5 +1,5 @@
 #!/bin/bash
-# Record a strategy-net fencing bout to output/renderings/strategy_viz_bout.mp4.
+# Record strategy-net fencing bouts to output/renderings/strategy/strategy_viz_<strategy>_drills-<low-level>.mp4 (re-runs add _2, _3, ...).
 #
 # Usage:
 #   bash scripts/fencing/record_strategy.sh [strategy_checkpoint] [low_level_checkpoint]
@@ -23,6 +23,14 @@ STRATEGY="${1:-output/HumanoidIm/fencing_strategy_v10/strategy.pth}"
 LOW_LEVEL="${2:-output/HumanoidIm/fencing_drills_v9/Humanoid.pth}"
 echo "[record] strategy: ${STRATEGY}"
 echo "[record] low-level: ${LOW_LEVEL}"
+# drills v29-v31 ran stand from the frozen v24 stand; strategy-v11 adds the paper spawn/fall settings
+EXTRA=()
+if [[ "$LOW_LEVEL" =~ fencing_drills_v(29|30|31)/ ]]; then
+    EXTRA+=("+env.frozen_stand_checkpoint=output/HumanoidIm/paper_drills_s1/Humanoid_00150000.pth"
+            +env.fall_termination=True +env.fall_head_height=0.5 +env.strike_spawn_half_dist=1.0
+            +env.dodge_spawn_jitter=0.2 +env.lateral_spawn_jitter=0.5 +env.heading_spawn_jitter=0.3)
+    echo "[record] frozen v24 stand + strategy-v11 spawn/fall settings"
+fi
 
 python phc/visualize_strategy.py \
     project_name=SMPLOlympics \
@@ -48,4 +56,6 @@ python phc/visualize_strategy.py \
     +env.hit_swept=True \
     "+env.low_level_checkpoint=${LOW_LEVEL}" \
     "+env.strategy_checkpoint=${STRATEGY}" \
-    +env.clip_len=600
+    +env.clip_len=600 \
+    "${EXTRA[@]}" \
+    "${@:3}"

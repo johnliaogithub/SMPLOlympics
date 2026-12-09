@@ -115,8 +115,9 @@ class HumanoidFencingStrategyZ(HumanoidFencingStrategy):
 
     def step(self, actions):
         # Z actions for BOTH agents come pre-computed from the frozen low-level
-        # policy (see macro_step); no opponent freezing here.
-        self.step_z(actions)
+        # policy (see macro_step); no opponent freezing here. With frozen_stand_checkpoint set,
+        # stand comes from that checkpoint instead (same stopgap as the drills env, v29+).
+        self.step_z(self._apply_frozen_stand(actions))
         return
 
     def _setup_character_props(self, key_bodies):

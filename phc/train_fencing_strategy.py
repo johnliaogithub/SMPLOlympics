@@ -89,10 +89,15 @@ class StrategyNet(nn.Module):
         )
         self.pi = nn.Linear(hidden, num_drills)
         self.v = nn.Linear(hidden, 1)
+        self.masked = []   # drill ids the strategy may never pick (e.g. step_left/right, dropped in drills v31)
 
     def forward(self, obs):
         h = self.body(obs)
-        return self.pi(h), self.v(h).squeeze(-1)
+        logits = self.pi(h)
+        if self.masked:
+            logits = logits.clone()
+            logits[:, self.masked] = -1e9
+        return logits, self.v(h).squeeze(-1)
 
 
 # --------------------------------------------------------------------------- #
@@ -120,6 +125,15 @@ def train(cfg, task, env):
     out_dir = cfg.output_path
 
     net = StrategyNet(obs_dim, NUM_DRILLS, sp.get("hidden", 512)).to(device)
+    net.masked = [DRILL_NAMES.index(n) for n in sp.get("masked_drills", [])]
+    print(f"[Strategy] masked drills: {[DRILL_NAMES[d] for d in net.masked]}")
+    # Sampled drill sequences: the learner's drill per macro step for the first seq_envs envs; finished
+    # bouts are printed/logged every seq_every iterations (the seq_keep most recent ones).
+    seq_envs, seq_every, seq_keep = sp.get("seq_envs", 8), sp.get("seq_every", 20), sp.get("seq_keep", 12)
+    cur_seq = [[] for _ in range(seq_envs)]
+    done_seqs = []
+    lunge_ids = [DRILL_NAMES.index("lunge_upper"), DRILL_NAMES.index("lunge_groin")]
+    prev_act = torch.full((N,), -1, dtype=torch.long, device=device)
     opt = torch.optim.Adam(net.parameters(), lr=lr)
 
     # Optional resume: sp.resume=True -> auto strategy.pth in out_dir; or a path.
@@ -160,6 +174,7 @@ def train(cfg, task, env):
         win_count = loss_count = contact_count = oob_count = fall_count = timeout_count = end_count = 0
         boutlen_sum = boutlen_cnt = 0.0
         drill_hist = torch.zeros(NUM_DRILLS, device=device)
+        after_lunge = torch.zeros(NUM_DRILLS, device=device)   # learner's next drill after a lunge decision
 
         for t in range(T):
             obs_self = get_self_obs()
@@ -182,6 +197,20 @@ def train(cfg, task, env):
             ep_contact += task._last_contact_pen
             ep_time_pen += task._last_time_pen
             drill_hist += torch.bincount(action, minlength=NUM_DRILLS).float()
+            pl = (prev_act == lunge_ids[0]) | (prev_act == lunge_ids[1])
+            if pl.any():
+                after_lunge += torch.bincount(action[pl], minlength=NUM_DRILLS).float()
+            prev_act = torch.where(done, torch.full_like(action, -1), action)   # a new bout has no previous drill
+            a_cpu, d_cpu = action[:seq_envs].tolist(), done[:seq_envs].tolist()
+            for j in range(seq_envs):
+                cur_seq[j].append(a_cpu[j])
+                if d_cpu[j]:
+                    end = ("WIN" if task._last_win[j] > 0 else "LOSS" if task._last_redloss[j] > 0 else
+                           "contact" if task._last_contact[j] > 0 else "OOB" if task._last_oob[j] > 0 else
+                           "fall" if task._last_fall[j] > 0 else "timeout")
+                    done_seqs.append((it, j, " > ".join(DRILL_NAMES[d] for d in cur_seq[j]), end))
+                    cur_seq[j] = []
+            done_seqs = done_seqs[-seq_keep:]
             # separate every end-cause: our touch / their touch / body contact / learner OOB /
             # timeout(draw). Plus actual mean bout length (physics steps).
             win_count += task._last_win.sum().item()
@@ -257,6 +286,13 @@ def train(cfg, task, env):
             dh = drill_hist / drill_hist.sum().clamp_min(1)
             for d, name in enumerate(DRILL_NAMES):
                 log[f"strategy_drill_usage/{name}"] = dh[d].item()
+            al = after_lunge / after_lunge.sum().clamp_min(1)
+            for d, name in enumerate(DRILL_NAMES):
+                if d not in net.masked:
+                    log[f"strategy_after_lunge/{name}"] = al[d].item()
+            if it % seq_every == 0 and done_seqs:
+                log["strategy/drill_sequences"] = wandb.Table(columns=["iter", "env", "learner drills (one per macro step)", "end"],
+                                                              data=[list(x) for x in done_seqs])
             wandb.log(log, step=it)
 
         if it % 20 == 0:
@@ -265,10 +301,17 @@ def train(cfg, task, env):
                   f"win={win_count/e:.2f} loss={loss_count/e:.2f} "
                   f"contact={contact_count/e:.2f} oob={oob_count/e:.2f} fall={fall_count/e:.2f} "
                   f"len={boutlen_sum/max(boutlen_cnt,1):.0f}")
+        if it % seq_every == 0 and done_seqs:
+            os.makedirs(out_dir, exist_ok=True)
+            with open(os.path.join(out_dir, "drill_sequences.txt"), "a") as f:
+                for x in done_seqs[-4:]:
+                    line = f"[it {x[0]} env {x[1]}] {x[2]}  -> {x[3]}"
+                    print("   seq " + line)
+                    f.write(line + "\n")
 
         if it > 0 and it % save_every == 0:
             os.makedirs(out_dir, exist_ok=True)
-            snapshot = {"strategy_net": net.state_dict(),
+            snapshot = {"strategy_net": net.state_dict(), "masked_drills": net.masked,
                         "optimizer": opt.state_dict(), "iter": it}
             torch.save(snapshot, os.path.join(out_dir, f"strategy_{it:08d}.pth"))
             torch.save(snapshot, os.path.join(out_dir, "strategy.pth"))
@@ -278,7 +321,7 @@ def train(cfg, task, env):
     if total_iters > start_iter:
         os.makedirs(out_dir, exist_ok=True)
         final_it = total_iters - 1
-        snapshot = {"strategy_net": net.state_dict(),
+        snapshot = {"strategy_net": net.state_dict(), "masked_drills": net.masked,
                     "optimizer": opt.state_dict(), "iter": final_it}
         torch.save(snapshot, os.path.join(out_dir, f"strategy_{final_it:08d}.pth"))
         torch.save(snapshot, os.path.join(out_dir, "strategy.pth"))

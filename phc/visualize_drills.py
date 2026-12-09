@@ -183,8 +183,9 @@ def main(cfg_hydra: DictConfig) -> None:
 
     low_level = FrozenLowLevelPolicy(cfg.env["low_level_checkpoint"], NUM_DRILLS, device=task.device)
 
-    os.makedirs("output/renderings", exist_ok=True)
-    out_path = os.path.join("output/renderings", f"{cfg.exp_name}_drills_combined.mp4")
+    from phc.utils.video_naming import ckpt_tag, unique_video_path, route_raw_recording, DRILLS_DIR
+    route_raw_recording(task, DRILLS_DIR)
+    out_path = unique_video_path(DRILLS_DIR, f"{cfg.exp_name}_{ckpt_tag(cfg.env['low_level_checkpoint'])}")
     render_drills(cfg, task, low_level, out_path)
 
 

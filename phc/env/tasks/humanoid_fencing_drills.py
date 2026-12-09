@@ -42,6 +42,27 @@ NUM_DRILLS = len(DRILL_NAMES)
 (D_ADVANCE, D_RETREAT, D_STAND, D_LUNGE_UPPER, D_LUNGE_GROIN, D_DODGE,
  D_STEP_LEFT, D_STEP_RIGHT) = range(NUM_DRILLS)
 
+# v31 chained bouts: a bout is a chain of segments, each a (learner drill, opponent drill) pair.
+SEG_S, SEG_AR, SEG_RA, SEG_LD, SEG_DL, SEG_LL = range(6)   # stand/stand, advance/retreat, retreat/advance,
+SEG_NAMES = ["S", "AR", "RA", "LD", "DL", "LL"]              # lunge/dodge, dodge/lunge, lunge/lunge
+SEG_MIRROR = {SEG_S: SEG_S, SEG_AR: SEG_RA, SEG_RA: SEG_AR, SEG_LD: SEG_DL, SEG_DL: SEG_LD, SEG_LL: SEG_LL}
+CHAIN_TEMPLATES = {                  # learner's view; each is mirrored (roles swapped) half the time
+    "A": [SEG_S, SEG_LD, SEG_S, SEG_DL],                                   # exchange pair with recovery
+    "C": [SEG_S, SEG_RA, SEG_LD, SEG_S],                                   # opponent presses, learner counter-attacks
+    "D": [SEG_S, SEG_LD, SEG_S, SEG_DL, SEG_S, SEG_LD, SEG_S, SEG_DL],     # two exchange pairs
+    "E": [SEG_AR, SEG_RA, SEG_S, SEG_LD],                                  # footwork, then attack
+}
+CHAIN_EVAL_TEMPLATES = {"counter": [SEG_S, SEG_LD, SEG_DL, SEG_S],         # eval only: lunge -> immediate counter-lunge
+                        "LL": [SEG_S, SEG_LL]}
+CHAIN_TEMPLATE_CODES = ["A", "C", "D", "E", "random", "counter", "LL"]
+# random chains: allowed next segment given the current one (uniform, LL at half weight). LL ends the chain.
+CHAIN_NEXT = {SEG_S: [SEG_AR, SEG_RA, SEG_LD, SEG_DL, SEG_LL],
+              SEG_AR: [SEG_AR, SEG_RA, SEG_S, SEG_LD, SEG_DL, SEG_LL],
+              SEG_RA: [SEG_AR, SEG_RA, SEG_S, SEG_LD, SEG_DL, SEG_LL],
+              SEG_LD: [SEG_S, SEG_DL],     # recover, or the opponent counter-lunges immediately
+              SEG_DL: [SEG_S, SEG_LD]}
+CHAIN_MAX_SEGS = 12   # v34: room for inserted ripostes (template D has 8 segments)
+
 # All lunge reward weights in one place. Override any subset from the CLI, e.g.
 #   +env.lunge_weights="{posture:0.3,split:0.5}"
 # (unspecified keys keep these defaults). 'time'/'low_sword' are subtracted (penalties).
@@ -115,8 +136,148 @@ class HumanoidFencingDrills(HumanoidFencing):
         # v26: the dodge also pays for keeping its guard: sword term of the en-garde reward, and the right
         # foot staying ahead (v25 dropped the sword and walked back crossing its feet). 0 = off.
         self.dodge_guard_w = cfg["env"].get("dodge_guard_w", 0.0)
+        # v27: chained exchanges. Every exchange bout runs: en-garde lead-in -> exchange 1 -> both stand for
+        # chain_mid_steps=[lo, hi] -> roles swap (lunger dodges, dodger lunges) -> exchange 2. Touches in
+        # exchange 1 are scored but do not end the bout; exchange 2 ends as before. Each fencer's touch
+        # counts once per exchange (the dodger's -imhit penalty and survive bonus use a latch). Needs
+        # exchange_guard_prob=1 and lunge_two_phase. False = off.
+        self.chain_exchanges = cfg["env"].get("chain_exchanges", False)
+        self.chain_mid_steps = cfg["env"].get("chain_mid_steps", [30, 45])
+        self._chain_phase = torch.zeros(self.num_envs, dtype=torch.long, device=self.device)
+        self._exch_bout = torch.zeros(self.num_envs, dtype=torch.bool, device=self.device)
+        self._touched = torch.zeros(self.num_envs, 2, dtype=torch.bool, device=self.device)  # [:, i]: agent i hit this exchange
+        # v27: during an exchange bout's stand lead-ins, pay for holding a fencing distance (root-to-root,
+        # stand_gap_band=[lo, hi] m, the v25 gap at the switch). v26 walked in to ~1 m. 0 = off.
+        self.stand_gap_w = cfg["env"].get("stand_gap_w", 0.0)
+        self.stand_gap_band = cfg["env"].get("stand_gap_band", [1.3, 1.8])
+        # v28: in an exchange, the lunger's drill becomes `stand` once it touches or after exch_lunge_max_steps
+        # steps (v27's missed lunges kept reaching for the whole 28-step window). The switch is in the drill
+        # one-hot, so the policy can see it. 0 = off.
+        self.exch_lunge_max_steps = cfg["env"].get("exch_lunge_max_steps", 0)
+        self._exch_active = torch.zeros(self.num_envs, dtype=torch.bool, device=self.device)  # inside an exchange window
+        # v28: advance/retreat in en-garde form. footwork_form_w blends in 0.5*split + 0.5*sword (the stand's
+        # en-garde terms) minus the rear-foot-ahead penalty (feet crossing); the speed target becomes
+        # footwork_speed. The advance stops paying for speed inside advance_stop_gap m (stillness instead),
+        # so it no longer walks into the opponent. 0 = off.
+        self.footwork_form_w = cfg["env"].get("footwork_form_w", 0.0)
+        self.footwork_speed = cfg["env"].get("footwork_speed", 1.0)
+        self.advance_stop_gap = cfg["env"].get("advance_stop_gap", 0.0)
+        # v29: "gated" = form only pays while moving: 0.8*speed*(0.5 + 0.5*form) + 0.2*facing (standing still in
+        # form earned 0.4*form under v28's additive blend, so advance/retreat stopped moving). "add" = v28.
+        self.footwork_form_mode = cfg["env"].get("footwork_form_mode", "add")
+        # v29: an exchange lunger that reaches exch_lunge_max_steps WITHOUT touching gets 0 reward for the rest
+        # of the exchange (in v28 it was switched to stand and paid ~1/step, more than lunging).
+        self.exch_lunge_miss_zero = cfg["env"].get("exch_lunge_miss_zero", False)
+        self._lunge_missed = torch.zeros(self.num_envs, 2, dtype=torch.bool, device=self.device)
+        # v29: frozen stand. Path to a drills checkpoint; whenever a fencer's drill is `stand` (lead-ins, between
+        # exchanges, after a lunge, standalone), its action comes from that checkpoint's stand drill instead of
+        # the learner/opponent network. The learner's own stand output then has no effect. "" = off.
+        self.frozen_stand_checkpoint = cfg["env"].get("frozen_stand_checkpoint", "")
+        self._frozen_stand = None
+        # v30: in an exchange, the lunge ends when the lunger's FRONT (right) foot lands after leaving the floor,
+        # plus lunge_land_grace steps for the blade to arrive (an early tap of the foot counts: that is on the
+        # lunger). It also ends on a touch, or if the foot never lifts by lunge_lift_deadline. A lunge that ends
+        # without a touch is a miss (see exch_lunge_miss_zero). Replaces the fixed exch_lunge_max_steps cap.
+        self.lunge_end_on_land = cfg["env"].get("lunge_end_on_land", False)
+        self.lunge_land_grace = cfg["env"].get("lunge_land_grace", 2)
+        self.lunge_lift_deadline = cfg["env"].get("lunge_lift_deadline", 10)
+        # the foot counts as lifted only once the right toe is lunge_lift_height m above its height at the start of
+        # the exchange: contact force alone flickers (v24: 85 "landings" by step 6 with a 9 mm median toe rise).
+        self.lunge_lift_height = cfg["env"].get("lunge_lift_height", 0.08)
+        self._rf_z0 = torch.zeros(self.num_envs, 2, device=self.device)
+        self._rf_lifted = torch.zeros(self.num_envs, 2, dtype=torch.bool, device=self.device)
+        self._lunge_land_t = torch.full((self.num_envs, 2), -1, dtype=torch.long, device=self.device)
+        # v30: exchange-distance curriculum. Exchange bouts spawn at gap exch_dist + U(-jitter, jitter); every ~epoch
+        # (32 reward steps) exch_dist moves exch_dist_step m up if the exchange-1 lunge hit rate over the last
+        # exch_dist_window exchanges is above exch_dist_target, down otherwise, within exch_dist_bounds.
+        self.exch_dist_curriculum = cfg["env"].get("exch_dist_curriculum", False)
+        self.exch_dist = float(cfg["env"].get("exch_dist_init", 2.0))
+        self.exch_dist_bounds = cfg["env"].get("exch_dist_bounds", [1.6, 2.4])
+        self.exch_dist_step = cfg["env"].get("exch_dist_step", 0.005)
+        self.exch_dist_window = int(cfg["env"].get("exch_dist_window", 100))
+        self.exch_dist_target = cfg["env"].get("exch_dist_target", 0.5)
+        self.exch_dist_jitter = cfg["env"].get("exch_dist_jitter", 0.15)
+        self._exch_outcomes = torch.full((self.exch_dist_window,), -1.0, device=self.device)   # -1 = empty
+        self._exch_ptr = 0
+        self._curr_n = 0
+        self._lunger_is_learner = torch.zeros(self.num_envs, dtype=torch.bool, device=self.device)
+        self._lunge_hit = torch.zeros(self.num_envs, 2, dtype=torch.bool, device=self.device)  # touched DURING its lunge
+        self._lstat = torch.zeros(5, device=self.device)   # land_sum, land_n, no_lift, touch, ended (on-GPU, no sync)
+        # v30: sharper speed shaping for advance/retreat when footwork form is on: exp(-k * shortfall^2), was k=4.
+        self.footwork_speed_k = cfg["env"].get("footwork_speed_k", 4.0)
+        # v31: every bout is a chain of paired-drill segments (see CHAIN_TEMPLATES / CHAIN_NEXT). Scripted templates
+        # with probability chain_template_p, annealed linearly from chain_template_p[0] to [1] over
+        # chain_template_anneal_epochs; otherwise a random chain of 3-6 segments starting from stand/stand.
+        # Segment lengths: lead-in stand chain_lead_steps, later stands chain_stand_steps, footwork chain_footwork_steps;
+        # an exchange (lunge/dodge) ends when the lunge ends (front-foot landing + grace, touch, or no lift) or at
+        # exchange_episode_length. Touches are scored and the bout continues, except lunge/lunge: the first touch ends
+        # the bout (touched fencer -dodge_imhit_w), and it also ends when both lunges are over. Crossing an END line
+        # of the strip = -dodge_imhit_w and ends the bout; a side line just ends it. The dodge's survive bonus is paid
+        # when the lunge ends without touching it. Only exchanges entered straight from stand/stand feed the distance
+        # curriculum. Bouts spawn at the curriculum distance in the middle of the strip. False = off (older recipes).
+        self.chain_mode = cfg["env"].get("chain_mode", False)
+        self.chain_template_p = cfg["env"].get("chain_template_p", [0.7, 0.5])
+        self.chain_template_anneal_epochs = cfg["env"].get("chain_template_anneal_epochs", 3000)
+        self.chain_lead_steps = cfg["env"].get("chain_lead_steps", [20, 40])
+        self.chain_stand_steps = cfg["env"].get("chain_stand_steps", [20, 45])
+        self.chain_footwork_steps = cfg["env"].get("chain_footwork_steps", [15, 45])
+        self.chain_force_template = cfg["env"].get("chain_force_template", "")   # eval: a CHAIN_TEMPLATE_CODES name
+        # v32 rehearsal: in chain mode, this fraction of episodes is a single isolated drill instead (the pre-chain
+        # episode types: drill_probs, en-garde lead-ins, frozen-stand opponent or a live dodger/lunger), so chain
+        # training doesn't erode the individual drills. Chain-only rules (segments, lunge/lunge, end-line penalty,
+        # survive-at-lunge-end) skip these envs; they end by the old per-drill rules.
+        self.chain_single_p = float(cfg["env"].get("chain_single_p", 0.0))
+        # v33: delayed dodger. In every lunge-vs-dodge exchange (chains and rehearsal) the dodger holds en garde (stand
+        # drill, stand reward) for the first d steps of the lunge, then dodges. d is sampled per exchange from
+        # dodge_delay by stochastic rounding. With dodge_delay_curriculum, d moves dodge_delay_step per ~epoch toward
+        # a dodge_delay_target first-exchange lunge hit rate (same 100-exchange window as the distance curriculum):
+        # lunge hitting too often -> earlier dodge, too rarely -> later dodge. Needs exch_dist_curriculum on (it owns
+        # the outcome window); a step of 0 keeps d fixed (eval).
+        self.dodge_delay = float(cfg["env"].get("dodge_delay_init", 0.0))
+        self.dodge_delay_curriculum = cfg["env"].get("dodge_delay_curriculum", False)
+        self.dodge_delay_step = float(cfg["env"].get("dodge_delay_step", 0.05))
+        self.dodge_delay_bounds = cfg["env"].get("dodge_delay_bounds", [0.0, 15.0])
+        self.dodge_delay_target = float(cfg["env"].get("dodge_delay_target", 0.4))
+        self._dodge_hold = torch.zeros(self.num_envs, dtype=torch.long, device=self.device)      # steps this exchange
+        self._dodge_held = torch.zeros(self.num_envs, 2, dtype=torch.bool, device=self.device)   # agent i is holding
+        # v34: counter-hit (riposte). In chains, when a dodge survives (the lunge ended without touching the dodger),
+        # the next segment is the dodger's riposte: roles swap at once (inserted into the chain, or the next segment
+        # already is that counter-lunge), with no delayed dodger. If the riposte touches, the riposting fencer (the
+        # earlier dodger) gets counter_hit_bonus on top of the usual lunge reward. A riposte that is itself dodged
+        # does not trigger another one. Survive bonus stays (dodge_survive_bonus, lowered in the v34 recipe).
+        self.counter_riposte = cfg["env"].get("counter_riposte", False)
+        self.counter_hit_bonus = float(cfg["env"].get("counter_hit_bonus", 0.0))
+        self._riposte = torch.zeros(self.num_envs, dtype=torch.bool, device=self.device)          # current seg is a riposte
+        self._riposte_pending = torch.zeros(self.num_envs, dtype=torch.bool, device=self.device)  # next seg will be one
+        self._is_single = torch.zeros(self.num_envs, dtype=torch.bool, device=self.device)
+        self._chain_rng = __import__("random").Random(int(cfg.get("seed", 0)) + 1234)
+        self._seg = torch.zeros(self.num_envs, CHAIN_MAX_SEGS, dtype=torch.long, device=self.device)
+        self._seg_len = torch.zeros(self.num_envs, CHAIN_MAX_SEGS, dtype=torch.long, device=self.device)
+        self._seg_n = torch.ones(self.num_envs, dtype=torch.long, device=self.device)
+        self._seg_idx = torch.zeros(self.num_envs, dtype=torch.long, device=self.device)
+        self._seg_tmpl = torch.zeros(self.num_envs, dtype=torch.long, device=self.device)
+        self._chain_done = torch.zeros(self.num_envs, dtype=torch.bool, device=self.device)
+        self._exch_from_stand = torch.zeros(self.num_envs, dtype=torch.bool, device=self.device)
+        self._pair_gap0 = torch.zeros(self.num_envs, device=self.device)
+        self._endline_pen = torch.zeros(self.num_envs, 2, dtype=torch.bool, device=self.device)  # end-line -20 paid once
+        self._chain_calls = 0
+        self._chain_flush_n = 0
+        # W&B accumulators (on GPU): see _chain_flush
+        self._cstat = {k: torch.zeros((), device=self.device) for k in (
+            "done", "fall_S", "fall_foot", "fall_exch", "oob_end", "oob_side",
+            "ll_n", "ll_learner_hit", "ll_opp_hit", "ll_double", "ll_none",
+            "gap_n", "gap0_sum", "gap1_sum", "survive_paid",
+            "rip_n", "rip_hit", "rip_opp_n", "rip_opp_hit", "surv_opp")}
+        self._cstat_t = torch.zeros(len(CHAIN_TEMPLATE_CODES), 3, device=self.device)  # per template: started, exch ended, lunger hit
         # v22: penalty for the rear (left) foot ahead of the front foot, full at 0.2 m (0 = off).
         self.engarde_lfoot_fwd_w = cfg["env"].get("engarde_lfoot_fwd_w", 0.0)
+        # v35: anti-shuffle. planted_slip_v > 0: the en-garde 'planted' term pays for a foot on the ground only while
+        # it isn't sliding: contact (> 50 N) * exp(-(slip / planted_slip_v)^2), slip = fastest horizontal speed of that
+        # foot's ankle/toe bodies that touch the ground (> 25 N). Before, contact alone paid, so scooting a foot along
+        # the floor kept full credit while a real step lost it (probe: ~60% of stand foot motion was slip/micro-hops).
+        # dodge_slip_w: per-step dodge cost = w * mean over feet of clamp(slip / 0.3 m/s, 0, 1). 0 = off (old).
+        self.planted_slip_v = float(cfg["env"].get("planted_slip_v", 0.0))
+        self.dodge_slip_w = float(cfg["env"].get("dodge_slip_w", 0.0))
         # v22: what a non-live ("frozen") opponent does. "zero" = Z=0, the PULSE prior mean (v21 and
         # earlier); it topples in ~55% of jittered 175-step bouts (ENV_AUDIT E8). "stand" = let the synced
         # snapshot of the learner act with the stand (en garde) drill, which it is already conditioned on.
@@ -240,6 +401,52 @@ class HumanoidFencingDrills(HumanoidFencing):
             obs_size += NUM_DRILLS
         return obs_size
 
+    def _foot_slip(self, i, ids):
+        """v35: horizontal speed (m/s) of this foot's bodies that touch the ground (> 25 N), max over ankle/toe; 0 if
+        neither touches (a foot in the air isn't sliding)."""
+        on = self._contact_forces_list[i][:, ids].norm(dim=-1) > 25
+        v = self._rigid_body_vel_list[i][:, ids, 0:2].norm(dim=-1)
+        return (v * on.float()).max(-1).values
+
+    def _hold_dodgers(self, ids):
+        """v33: for these envs (an exchange just started), any fencer whose drill is dodge holds en garde for a sampled
+        number of steps (_release_dodgers switches it back)."""
+        if len(ids) == 0 or self.dodge_delay <= 0:
+            return
+        fl = int(self.dodge_delay); fr = self.dodge_delay - fl
+        hold = fl + (torch.rand(len(ids), device=self.device) < fr).long()
+        self._dodge_hold[ids] = hold
+        for i, dids in ((0, self.drill_ids), (1, self.opp_drill_ids)):
+            m = (dids[ids] == D_DODGE) & (hold > 0)
+            self._dodge_held[ids, i] = m
+            sub = ids[m]
+            dids[sub] = D_STAND
+
+    def _release_dodgers(self):
+        rel = self._dodge_held & (self._local_progress() >= self._dodge_hold)[:, None]
+        if rel.any():
+            self.drill_ids[rel[:, 0]] = D_DODGE
+            self.opp_drill_ids[rel[:, 1]] = D_DODGE
+            self._dodge_held &= ~rel
+
+    def _apply_frozen_stand(self, actions):
+        """v29+: wherever a fencer's drill is stand, replace its Z action with the frozen stand checkpoint's
+        (frozen_stand_checkpoint; off when empty). Stopgap: from drills v32 the stand should be trained instead."""
+        if not self.frozen_stand_checkpoint:
+            return actions
+        if self._frozen_stand is None:
+            from phc.train_fencing_strategy import FrozenLowLevelPolicy   # lazy: that module imports this one
+            self._frozen_stand = FrozenLowLevelPolicy(self.frozen_stand_checkpoint, NUM_DRILLS, device=self.device)
+        actions = actions.clone()
+        N = self.num_envs
+        for i, ids in ((0, self.drill_ids), (1, self.opp_drill_ids)):
+            m = ids == D_STAND
+            if m.any():
+                a = self._frozen_stand(self.obs_buf[i * N:(i + 1) * N][m], ids[m])
+                actions[i * N:(i + 1) * N][m] = a.to(actions.dtype)
+        self._frozen_stand_frac = (self.drill_ids == D_STAND).float().mean()
+        return actions
+
     def _compute_task_obs(self, env_ids=None):
         obs_list = super()._compute_task_obs(env_ids)
         if env_ids is None:
@@ -250,6 +457,26 @@ class HumanoidFencingDrills(HumanoidFencing):
                 torch.cat([obs_list[1], oh_opp], dim=-1)]
 
     def _resample_drills(self, env_ids):
+        if self.chain_mode:
+            single = torch.rand(len(env_ids), device=self.device) < self.chain_single_p
+            self._is_single[env_ids] = single
+            c_ids, s_ids = env_ids[~single], env_ids[single]
+            if len(c_ids) > 0:
+                self._resample_chain(c_ids)
+            if len(s_ids) > 0:
+                # park the chain state of rehearsal envs (never advanced: _chain_advance skips them)
+                self._seg[s_ids] = SEG_S
+                self._seg_idx[s_ids] = 0
+                self._seg_n[s_ids] = 1
+                self._chain_done[s_ids] = False
+                self._endline_pen[s_ids] = False
+                self._exch_from_stand[s_ids] = False
+                self._resample_single(s_ids)
+            return
+        self._resample_single(env_ids)
+
+    def _resample_single(self, env_ids):
+        """One isolated drill per episode (every pre-v31 recipe; v32 rehearsal episodes in chain mode)."""
         n = len(env_ids)
         new_drills = torch.multinomial(self.drill_probs, n, replacement=True)
         self.drill_ids[env_ids] = new_drills
@@ -267,6 +494,15 @@ class HumanoidFencingDrills(HumanoidFencing):
         opp[vs_dodge] = D_DODGE
         self.opp_drill_ids[env_ids] = opp
         self.opp_frozen[env_ids] = ~(dodge_mask | vs_dodge)
+        self._exch_bout[env_ids] = dodge_mask | vs_dodge
+        self._chain_phase[env_ids] = 0
+        self._touched[env_ids] = False
+        self._exch_active[env_ids] = False
+        self._lunge_missed[env_ids] = False
+        self._rf_lifted[env_ids] = False
+        self._lunge_land_t[env_ids] = -1
+        self._lunge_hit[env_ids] = False
+        self._dodge_held[env_ids] = False
 
         # Strike drills (lunge_upper/groin/dodge) spawn IN RANGE (1.5 m apart) so
         # the proximity/hit reward is reachable; otherwise the agent farms the
@@ -287,6 +523,11 @@ class HumanoidFencingDrills(HumanoidFencing):
             lo, hi = self.exchange_spawn_half_dist
             exch_ids = env_ids[dodge_mask | vs_dodge]
             self._spawn_half_dist[exch_ids] = lo + (hi - lo) * torch.rand(len(exch_ids), device=self.device)
+        # v30 distance curriculum (after every other spawn-distance rule, so nothing overwrites it)
+        if self.exch_dist_curriculum:
+            exch_ids = env_ids[dodge_mask | vs_dodge]
+            g = self.exch_dist + (torch.rand(len(exch_ids), device=self.device) * 2 - 1) * self.exch_dist_jitter
+            self._spawn_half_dist[exch_ids] = g / 2
         # en garde before the lunge (spawn stays in lunge range, set above from new_drills)
         self._guard_steps[env_ids] = 0
         if self.lunge_guard_prob > 0:
@@ -307,6 +548,278 @@ class HumanoidFencingDrills(HumanoidFencing):
             self.drill_ids[g_ids] = D_STAND
             self.opp_drill_ids[g_ids] = D_STAND
             self.opp_frozen[g_ids] = True
+
+    # ------------------------------------------------------------------ v31 chained bouts
+    def _make_chain(self, templ_p):
+        """One chain for one env: (template code index, [segment codes], [segment lengths])."""
+        r = self._chain_rng
+        if self.chain_force_template:
+            name = self.chain_force_template
+            if name == "random":
+                return self._make_random_chain(CHAIN_TEMPLATE_CODES.index("random"))
+            segs = list(CHAIN_TEMPLATES.get(name) or CHAIN_EVAL_TEMPLATES[name])
+            code = CHAIN_TEMPLATE_CODES.index(name)
+        elif r.random() < templ_p:
+            name = r.choice(list(CHAIN_TEMPLATES))
+            segs = list(CHAIN_TEMPLATES[name]); code = CHAIN_TEMPLATE_CODES.index(name)
+        else:
+            return self._make_random_chain(CHAIN_TEMPLATE_CODES.index("random"))
+        if r.random() < 0.5:
+            segs = [SEG_MIRROR[x] for x in segs]
+        return code, segs, self._seg_lengths(segs)
+
+    def _make_random_chain(self, code):
+        r = self._chain_rng
+        segs = [SEG_S]
+        total = r.randint(3, 6)
+        while len(segs) < total:
+            opts = CHAIN_NEXT[segs[-1]]
+            w = [0.5 if o == SEG_LL else 1.0 for o in opts]
+            nxt = r.choices(opts, weights=w)[0]
+            segs.append(nxt)
+            if nxt == SEG_LL:
+                break
+        return code, segs, self._seg_lengths(segs)
+
+    def _seg_lengths(self, segs):
+        r = self._chain_rng; out = []
+        for k, sg in enumerate(segs):
+            if sg == SEG_S:
+                lo, hi = self.chain_lead_steps if k == 0 else self.chain_stand_steps
+            elif sg in (SEG_AR, SEG_RA):
+                lo, hi = self.chain_footwork_steps
+            else:
+                lo, hi = 0, 0          # exchanges end on their own (lunge end) or at exchange_episode_length
+            out.append(r.randint(lo, hi))
+        return out
+
+    def _resample_chain(self, env_ids):
+        n = len(env_ids)
+        a = self.chain_template_p
+        frac = min(1.0, (self._chain_calls / 32.0) / max(1, self.chain_template_anneal_epochs))
+        templ_p = a[0] + (a[1] - a[0]) * frac
+        seg = torch.zeros(n, CHAIN_MAX_SEGS, dtype=torch.long); sl = torch.zeros(n, CHAIN_MAX_SEGS, dtype=torch.long)
+        sn = torch.zeros(n, dtype=torch.long); tc = torch.zeros(n, dtype=torch.long)
+        for j in range(n):
+            code, segs, lens = self._make_chain(templ_p)
+            seg[j, :len(segs)] = torch.tensor(segs); sl[j, :len(segs)] = torch.tensor(lens)
+            sn[j] = len(segs); tc[j] = code
+        self._seg[env_ids] = seg.to(self.device); self._seg_len[env_ids] = sl.to(self.device)
+        self._seg_n[env_ids] = sn.to(self.device); self._seg_tmpl[env_ids] = tc.to(self.device)
+        self._seg_idx[env_ids] = 0
+        self._chain_done[env_ids] = False
+        self._endline_pen[env_ids] = False
+        self._riposte_pending[env_ids] = False
+        self._cstat_t[:, 0] += torch.bincount(tc.to(self.device), minlength=len(CHAIN_TEMPLATE_CODES)).float()
+        # flags of the older recipes stay off in chain mode
+        self._exch_bout[env_ids] = False
+        self._chain_phase[env_ids] = 0
+        self._duel_target[env_ids] = torch.rand(n, device=self.device) < 0.5
+        # every bout starts at the curriculum distance, in the middle of the strip
+        g = self.exch_dist + (torch.rand(n, device=self.device) * 2 - 1) * self.exch_dist_jitter
+        self._spawn_half_dist[env_ids] = g / 2
+        self._chain_enter(env_ids, at_reset=True)
+
+    def _chain_enter(self, ids, at_reset=False):
+        """Start segment _seg_idx[ids] for these envs: set both drills and reset per-segment state."""
+        if len(ids) == 0:
+            return
+        code = self._seg[ids, self._seg_idx[ids]]
+        m = len(ids)
+        rl = torch.where(torch.rand(m, device=self.device) < 0.5, torch.tensor(D_LUNGE_UPPER, device=self.device),
+                         torch.tensor(D_LUNGE_GROIN, device=self.device))
+        rl2 = torch.where(torch.rand(m, device=self.device) < 0.5, torch.tensor(D_LUNGE_UPPER, device=self.device),
+                          torch.tensor(D_LUNGE_GROIN, device=self.device))
+        full = lambda v: torch.full((m,), v, dtype=torch.long, device=self.device)
+        d0 = full(D_STAND); d1 = full(D_STAND)
+        d0 = torch.where(code == SEG_AR, full(D_ADVANCE), d0); d1 = torch.where(code == SEG_AR, full(D_RETREAT), d1)
+        d0 = torch.where(code == SEG_RA, full(D_RETREAT), d0); d1 = torch.where(code == SEG_RA, full(D_ADVANCE), d1)
+        d0 = torch.where(code == SEG_LD, rl, d0); d1 = torch.where(code == SEG_LD, full(D_DODGE), d1)
+        d0 = torch.where(code == SEG_DL, full(D_DODGE), d0); d1 = torch.where(code == SEG_DL, rl, d1)
+        d0 = torch.where(code == SEG_LL, rl, d0); d1 = torch.where(code == SEG_LL, rl2, d1)
+        self.drill_ids[ids] = d0
+        self.opp_drill_ids[ids] = d1
+        self.opp_frozen[ids] = d1 == D_STAND
+        self._dodge_held[ids] = False
+        rip = self._riposte_pending[ids]
+        self._riposte[ids] = rip
+        self._riposte_pending[ids] = False
+        self._hold_dodgers(ids[((code == SEG_LD) | (code == SEG_DL)) & ~rip])   # v33 delayed dodger (not in ripostes)
+        # local progress counts from the segment start (lunge thrust capture, exchange window, lunge-end rule)
+        self._guard_steps[ids] = 0 if at_reset else self.progress_buf[ids]
+        exch = (code == SEG_LD) | (code == SEG_DL) | (code == SEG_LL)
+        self._exch_active[ids] = exch
+        self._touched[ids] = False
+        self._lunge_missed[ids] = False
+        self._rf_lifted[ids] = False
+        self._lunge_land_t[ids] = -1
+        self._lunge_hit[ids] = False
+        self._lunge_landed[ids] = False
+        self._lunger_is_learner[ids] = (code == SEG_LD) | (code == SEG_LL)
+        prev = torch.where(self._seg_idx[ids] > 0, self._seg[ids, (self._seg_idx[ids] - 1).clamp_min(0)], full(SEG_S))
+        self._exch_from_stand[ids] = exch & (prev == SEG_S)
+        if at_reset:
+            self._pair_gap0[ids] = 2 * self._spawn_half_dist[ids]   # chain E starts with footwork at the spawn gap
+        else:
+            rtoe = int(self._rfoot_ids[-1])
+            for i in range(self.num_agents):
+                self._sword_dir_0_list[i][ids] = 0.0
+                self._rf_z0[ids, i] = self._rigid_body_pos_list[i][ids, rtoe, 2]
+            r0 = self._humanoid_root_states_list[0][ids, :2]; r1 = self._humanoid_root_states_list[1][ids, :2]
+            self._pair_gap0[ids] = (r1 - r0).norm(dim=-1)
+
+    def _chain_advance(self):
+        """After this step's rewards and lunge-end rule: end finished segments and start the next ones."""
+        self._chain_calls += 1
+        N = self.num_envs
+        lp = self._local_progress()
+        code = self._seg.gather(1, self._seg_idx[:, None]).squeeze(1)
+        slen = self._seg_len.gather(1, self._seg_idx[:, None]).squeeze(1)
+        live = ~self._chain_done & ~self._is_single
+        exl = self.exchange_episode_length if self.exchange_episode_length > 0 else 28
+        timed = (code == SEG_S) | (code == SEG_AR) | (code == SEG_RA)
+        end_timed = timed & (lp >= slen)
+        ld_end = (code == SEG_LD) & ((self.drill_ids == D_STAND) | (lp >= exl))
+        dl_end = (code == SEG_DL) & ((self.opp_drill_ids == D_STAND) | (lp >= exl))
+        ll_touch = (code == SEG_LL) & self._touched.any(-1)
+        ll_end = (code == SEG_LL) & (((self.drill_ids == D_STAND) & (self.opp_drill_ids == D_STAND)) | (lp >= exl) | ll_touch)
+        ex_end = live & (ld_end | dl_end)
+        # dodge survived: the lunge ended without touching the dodger -> bonus on this step
+        dodger = torch.where(code == SEG_LD, 1, 0)
+        surv = ex_end & ~self._touched.gather(1, dodger[:, None]).squeeze(1)
+        for i in range(self.num_agents):
+            pay = surv & (dodger == i)
+            self.rew_buf[i * N:(i + 1) * N] += self.dodge_survive_bonus * pay.float()
+        self._cstat["survive_paid"] += (surv & (dodger == 0)).sum().float()
+        self._cstat["surv_opp"] += (surv & (dodger == 1)).sum().float()
+        # lunger outcome (touched before its lunge ended)
+        lunger = torch.where(code == SEG_LD, 0, 1)
+        lhit = self._lunge_hit.gather(1, lunger[:, None]).squeeze(1)
+        if self.counter_riposte:
+            # a riposte just ended: pay the riposting fencer if it touched
+            rip_end = ex_end & self._riposte
+            for i in range(self.num_agents):
+                pay = rip_end & (lunger == i) & lhit
+                self.rew_buf[i * N:(i + 1) * N] += self.counter_hit_bonus * pay.float()
+            self._cstat["rip_n"] += (rip_end & (lunger == 0)).sum().float()
+            self._cstat["rip_hit"] += (rip_end & (lunger == 0) & lhit).sum().float()
+            self._cstat["rip_opp_n"] += (rip_end & (lunger == 1)).sum().float()
+            self._cstat["rip_opp_hit"] += (rip_end & (lunger == 1) & lhit).sum().float()
+            # a survived dodge (not itself a riposte) -> the dodger ripostes next
+            M = CHAIN_MAX_SEGS
+            nidx = self._seg_idx + 1
+            want = surv & ~self._riposte & (nidx < M)
+            mir = torch.where(code == SEG_LD, torch.full_like(code, SEG_DL), torch.full_like(code, SEG_LD))
+            nci = nidx.clamp_max(M - 1)[:, None]
+            nxt_code = self._seg.gather(1, nci).squeeze(1)
+            ins = want & ~((nidx < self._seg_n) & (nxt_code == mir))
+            if ins.any():
+                k = torch.arange(M, device=self.device)[None, :]
+                src = torch.where(k > nidx[:, None], k - 1, k)
+                seg2 = self._seg.gather(1, src).scatter(1, nci, mir[:, None])
+                len2 = self._seg_len.gather(1, src).scatter(1, nci, torch.zeros_like(mir)[:, None])
+                self._seg = torch.where(ins[:, None], seg2, self._seg)
+                self._seg_len = torch.where(ins[:, None], len2, self._seg_len)
+                self._seg_n = torch.where(ins, (self._seg_n + 1).clamp_max(M), self._seg_n)
+            self._riposte_pending |= want
+        self._cstat_t[:, 1] += torch.bincount(self._seg_tmpl[ex_end], minlength=len(CHAIN_TEMPLATE_CODES)).float()
+        self._cstat_t[:, 2] += torch.bincount(self._seg_tmpl[ex_end & lhit], minlength=len(CHAIN_TEMPLATE_CODES)).float()
+        if self.exch_dist_curriculum:
+            rec = ex_end & self._exch_from_stand
+            ids = rec.nonzero(as_tuple=False).flatten()
+            if len(ids) > 0:
+                hit = lhit[ids].float()[-self.exch_dist_window:]
+                slot = (self._exch_ptr + torch.arange(len(hit), device=self.device)) % self.exch_dist_window
+                self._exch_outcomes[slot] = hit
+                self._exch_ptr = int((self._exch_ptr + len(hit)) % self.exch_dist_window)
+        # footwork pairs: gap at the start and end of the segment
+        fw_end = live & end_timed & ((code == SEG_AR) | (code == SEG_RA))
+        r0 = self._humanoid_root_states_list[0][:, :2]; r1 = self._humanoid_root_states_list[1][:, :2]
+        gap = (r1 - r0).norm(dim=-1)
+        self._cstat["gap_n"] += fw_end.sum().float()
+        self._cstat["gap0_sum"] += (self._pair_gap0 * fw_end).sum()
+        self._cstat["gap1_sum"] += (gap * fw_end).sum()
+        # lunge/lunge ends the bout
+        lle = live & ll_end
+        t0, t1 = self._touched[:, 0], self._touched[:, 1]
+        self._cstat["ll_n"] += lle.sum().float()
+        self._cstat["ll_learner_hit"] += (lle & t0 & ~t1).sum().float()
+        self._cstat["ll_opp_hit"] += (lle & t1 & ~t0).sum().float()
+        self._cstat["ll_double"] += (lle & t0 & t1).sum().float()
+        self._cstat["ll_none"] += (lle & ~t0 & ~t1).sum().float()
+        # falls / leaving the strip, by segment type (these end the bout in _compute_reset). Exclusive categories,
+        # in priority order: chain completed > fall > end line > side line.
+        will_finish = lle | (live & ~lle & (end_timed | ex_end) & (self._seg_idx + 1 >= self._seg_n))
+        live_x = live & ~will_finish
+        head = self._head_id[0]
+        fell = live_x & (torch.minimum(self._rigid_body_pos_list[0][:, head, 2], self._rigid_body_pos_list[1][:, head, 2]) < self.fall_head_height)
+        exch_c = (code == SEG_LD) | (code == SEG_DL) | (code == SEG_LL)
+        self._cstat["fall_S"] += (fell & (code == SEG_S)).sum().float()
+        self._cstat["fall_foot"] += (fell & ((code == SEG_AR) | (code == SEG_RA))).sum().float()
+        self._cstat["fall_exch"] += (fell & exch_c).sum().float()
+        ys = torch.stack([self._humanoid_root_states_list[i][:, 1].abs() for i in range(self.num_agents)], -1).max(-1).values
+        xs = torch.stack([self._humanoid_root_states_list[i][:, 0].abs() for i in range(self.num_agents)], -1).max(-1).values
+        # count exits from the flag that actually ends the bout (self.out_bound, one step behind the positions)
+        oob = live_x & ~fell & self.out_bound.bool()
+        end_line = oob & (ys > float(self.bounding_box[3]))
+        side_line = oob & ~end_line
+        self._cstat["oob_end"] += end_line.sum().float()
+        self._cstat["oob_side"] += side_line.sum().float()
+        # advance to the next segment
+        self._chain_done |= lle
+        nxt = live & ~lle & (end_timed | ex_end)
+        self._seg_idx = torch.where(nxt, self._seg_idx + 1, self._seg_idx)
+        finished = nxt & (self._seg_idx >= self._seg_n)
+        self._chain_done |= finished
+        self._cstat["done"] += (finished | lle).sum().float()
+        self._seg_idx = self._seg_idx.clamp_max(CHAIN_MAX_SEGS - 1)
+        self._chain_enter((nxt & ~finished).nonzero(as_tuple=False).flatten())
+        self._chain_flush()
+
+    def _chain_flush(self):
+        self._chain_flush_n += 1
+        if self._chain_flush_n < 32:
+            return
+        self._chain_flush_n = 0
+        if not hasattr(self, "_tb_scalars"):
+            self._tb_scalars = {}
+        c = {k: v.item() for k, v in self._cstat.items()}
+        ended = c["done"] + c["fall_S"] + c["fall_foot"] + c["fall_exch"] + c["oob_end"] + c["oob_side"]
+        tb = self._tb_scalars
+        a = self.chain_template_p
+        frac = min(1.0, (self._chain_calls / 32.0) / max(1, self.chain_template_anneal_epochs))
+        tb["chain/template_p"] = a[0] + (a[1] - a[0]) * frac
+        if ended > 0:
+            tb["chain/completed_frac"] = c["done"] / ended
+            for k in ("fall_S", "fall_foot", "fall_exch", "oob_end", "oob_side"):
+                tb[f"chain/end_{k}_frac"] = c[k] / ended
+        if c["gap_n"] > 0:
+            tb["chain/pair_gap_start"] = c["gap0_sum"] / c["gap_n"]
+            tb["chain/pair_gap_end"] = c["gap1_sum"] / c["gap_n"]
+            tb["chain/pair_gap_change"] = (c["gap1_sum"] - c["gap0_sum"]) / c["gap_n"]
+        if self.counter_riposte:
+            if c["rip_n"] > 0:
+                tb["chain/riposte_hit_rate"] = c["rip_hit"] / c["rip_n"]          # learner's ripostes that touch
+            if c["survive_paid"] > 0:
+                tb["chain/riposte_hits_per_dodge"] = c["rip_hit"] / c["survive_paid"]
+            if c["rip_opp_n"] > 0:
+                tb["chain/riposte_opp_hit_rate"] = c["rip_opp_hit"] / c["rip_opp_n"]  # ripostes against the learner
+            tb["chain/riposte_n"] = c["rip_n"]
+            tb["chain/survived_dodges"] = c["survive_paid"]
+        if c["ll_n"] > 0:
+            for k in ("ll_learner_hit", "ll_opp_hit", "ll_double", "ll_none"):
+                tb[f"chain/{k}_frac"] = c[k] / c["ll_n"]
+        t = self._cstat_t.cpu()
+        if t[:, 0].sum() > 0:
+            tb["chain/templated_frac"] = float(t[:4, 0].sum() / t[:, 0].sum())
+        for j, name in enumerate(CHAIN_TEMPLATE_CODES):
+            if t[j, 1] > 0:
+                tb[f"chain/hit_rate_{name}"] = float(t[j, 2] / t[j, 1])
+        if not self.exch_dist_curriculum:
+            pass
+        for v in self._cstat.values():
+            v.zero_()
+        self._cstat_t.zero_()
 
     def _reset_envs(self, env_ids):
         if len(env_ids) > 0:
@@ -386,9 +899,9 @@ class HumanoidFencingDrills(HumanoidFencing):
         tar_dir = F.normalize(opp_root_pos[..., 0:2] - root_pos[..., 0:2], dim=-1)
         speed_toward = torch.sum(tar_dir * root_vel[..., 0:2], dim=-1)
 
-        def speed_shaping(speed, tar_speed=1.0):
+        def speed_shaping(speed, tar_speed=1.0, k=4.0):
             err = torch.clamp_min(tar_speed - speed, 0.0)
-            rwd = torch.exp(-4.0 * err * err)
+            rwd = torch.exp(-k * err * err)
             rwd[speed <= 0] = 0
             return rwd
 
@@ -522,6 +1035,9 @@ class HumanoidFencingDrills(HumanoidFencing):
         threat_dist = torch.linalg.norm(opp_tip - my_targets, dim=-1).min(dim=-1).values
         avoid_r = 1.0 - torch.exp(-2.0 * threat_dist)
         im_hit = self.sword_hit_list[1 - i].squeeze(-1).float()
+        # a touch counts once per exchange (v27 chain); off without the chain so older recipes are unchanged
+        touched_before = self._touched[:, i] if (self.chain_exchanges or self.chain_mode) else torch.zeros_like(self._touched[:, i])
+        im_hit = im_hit * (~touched_before).float()
 
         r_advance = 0.70 * vel_toward_r + 0.30 * facing_r
         r_retreat = 0.70 * vel_away_r + 0.30 * facing_r
@@ -532,6 +1048,10 @@ class HumanoidFencingDrills(HumanoidFencing):
             cf = self._contact_forces_list[i]
             planted_r = 0.5 * ((cf[:, self._lfoot_ids].norm(dim=-1).sum(-1) > 50).float()
                                + (cf[:, self._rfoot_ids].norm(dim=-1).sum(-1) > 50).float())
+            if self.planted_slip_v > 0:
+                sv = self.planted_slip_v
+                planted_r = 0.5 * ((cf[:, self._lfoot_ids].norm(dim=-1).sum(-1) > 50).float() * torch.exp(-(self._foot_slip(i, self._lfoot_ids) / sv) ** 2)
+                                   + (cf[:, self._rfoot_ids].norm(dim=-1).sum(-1) > 50).float() * torch.exp(-(self._foot_slip(i, self._rfoot_ids) / sv) ** 2))
             split_d = torch.sum((rf_xy - lf_xy) * tar_dir, dim=-1)
             split_g = torch.exp(-((split_d - self.engarde_split) / 0.15) ** 2)
             if self.engarde_split_shape == "tri":
@@ -548,9 +1068,47 @@ class HumanoidFencingDrills(HumanoidFencing):
             r_stand = (ew["planted"] * planted_r + ew["split"] * split_g + ew["sword"] * sword_g
                        + ew["still"] * still_r + ew["facing"] * facing_r
                        - self.engarde_lfoot_fwd_w * lfoot_fwd)
+            if self.stand_gap_w > 0:
+                g = torch.linalg.norm(root_pos[..., 0:2] - opp_root_pos[..., 0:2], dim=-1)
+                lo, hi = self.stand_gap_band
+                outside = torch.clamp_min(lo - g, 0.0) + torch.clamp_min(g - hi, 0.0)
+                lead = self._exch_bout & (self._guard_steps > 0) & (self._local_progress() < 0)
+                r_stand = r_stand + self.stand_gap_w * torch.exp(-(outside / 0.2) ** 2) * lead.float()
             if i == 0:
                 self._engarde_terms = {"planted": planted_r, "split": split_g, "sword": sword_g, "still": still_r,
                                        "facing": facing_r, "split_m": split_d, "tip_z": tip[:, 2]}
+            if self.footwork_form_w > 0:
+                gap_now = torch.linalg.norm(root_pos[..., 0:2] - opp_root_pos[..., 0:2], dim=-1)
+                form = 0.5 * split_g + 0.5 * sword_g - lfoot_fwd
+                v_to = speed_shaping(speed_toward, self.footwork_speed, self.footwork_speed_k)
+                v_away = speed_shaping(-speed_toward, self.footwork_speed, self.footwork_speed_k)
+                if self.advance_stop_gap > 0:
+                    go_on = torch.clamp((gap_now - self.advance_stop_gap) / 0.3, 0.0, 1.0)
+                    v_to = go_on * v_to + (1.0 - go_on) * still_r
+                fw = self.footwork_form_w
+                if self.footwork_form_mode == "gated":
+                    fgain = 0.5 + 0.5 * torch.clamp(form, -1.0, 1.0)
+                    r_advance = 0.8 * v_to * fgain + 0.2 * facing_r
+                    r_retreat = 0.8 * v_away * fgain + 0.2 * facing_r
+                else:
+                    r_advance = (1 - fw) * (0.70 * v_to + 0.30 * facing_r) + fw * form
+                    r_retreat = (1 - fw) * (0.70 * v_away + 0.30 * facing_r) + fw * form
+            if i == 0:
+                # form metrics for W&B (see _log_drill_rewards)
+                aim_c = torch.sum(blade * to_opp, dim=-1)
+                up_ok = ((tip[:, 2] > 0.7) & (tip[:, 2] < 1.6) & (aim_c > 0.8)).float()
+                gap_m = torch.linalg.norm(root_pos[..., 0:2] - opp_root_pos[..., 0:2], dim=-1)
+                stand_far = (drill_ids == D_STAND) & ~self._exch_bout & (gap_m > 2.5)
+                adv = drill_ids == D_ADVANCE
+                slip_m = 0.5 * (self._foot_slip(i, self._lfoot_ids) + self._foot_slip(i, self._rfoot_ids))   # m/s
+                self._form_obs = {"form/stand_foot_slip": (slip_m, drill_ids == D_STAND),
+                                  "form/dodge_foot_slip": (slip_m, drill_ids == D_DODGE),
+                                  "form/advance_foot_slip": (slip_m, adv),
+                                  "form/retreat_foot_slip": (slip_m, drill_ids == D_RETREAT),
+                                  "form/stand_sword_up_far": (up_ok, stand_far),
+                                  "form/advance_sword_up": (up_ok, adv),
+                                  "form/advance_feet_crossed": ((split_d < 0).float(), adv),
+                                  "form/dodge_sword_up": (up_ok, drill_ids == D_DODGE)}
         # dodge: NO head-stability term — it would penalize the very evasive motion
         # dodging requires. Reward keeping the opponent's tip away + staying oriented.
         if self.dodge_offline:
@@ -570,13 +1128,19 @@ class HumanoidFencingDrills(HumanoidFencing):
             evade = torch.where(gap < self.dodge_evade_gate, offline_r, torch.full_like(offline_r, self.dodge_far_value))
             # explicit win: survived to the strike-episode timeout without being hit
             slen = self._strike_len()
-            survived = ((slen > 0) & (self._local_progress() >= slen) & (im_hit < 0.5)).float()
+            survived = ((slen > 0) & (self._local_progress() >= slen) & (im_hit < 0.5) & ~touched_before).float()
+            if self.chain_mode:
+                survived = survived * self._is_single.float()   # chain envs: paid when the lunge ends (_chain_advance)
             lf_xy = self._rigid_body_pos_list[i][:, self._left_foot_id[0], 0:2]
             back_drift = torch.clamp_min(-torch.sum((lf_xy - self._left_foot_anchor_list[i]) * tar_dir, dim=-1), 0.0)
             foot_back_pen = torch.clamp(back_drift / 0.3, 0.0, 1.0)                 # rear foot stepped back
             r_dodge = (0.2 * facing_r + self.dodge_evade_w * evade
                        - self.dodge_imhit_w * im_hit - self.dodge_footback_w * foot_back_pen
                        + self.dodge_survive_bonus * survived)
+            if self.dodge_slip_w > 0:
+                slip_c = 0.5 * (torch.clamp(self._foot_slip(i, self._lfoot_ids) / 0.3, 0.0, 1.0)
+                                + torch.clamp(self._foot_slip(i, self._rfoot_ids) / 0.3, 0.0, 1.0))
+                r_dodge = r_dodge - self.dodge_slip_w * slip_c
             if self.dodge_guard_w > 0:
                 r_dodge = r_dodge + self.dodge_guard_w * (sword_g + torch.clamp(split_d / 0.25, 0.0, 1.0))
         elif self.dodge_pure:
@@ -625,6 +1189,18 @@ class HumanoidFencingDrills(HumanoidFencing):
             if i == 1:
                 # frozen opponents take no reward; their experience is never used anyway
                 reward = torch.where(self.opp_frozen, torch.zeros_like(reward), reward)
+            if self.exch_lunge_miss_zero:
+                reward = torch.where(self._lunge_missed[:, i] & self._exch_active, torch.zeros_like(reward), reward)
+            if self.chain_mode:
+                code = self._seg.gather(1, self._seg_idx[:, None]).squeeze(1)
+                chain = ~self._is_single
+                got = self.sword_hit_list[1 - i].squeeze(-1).bool() & ~self._touched[:, i]
+                reward = reward - self.dodge_imhit_w * (got & (code == SEG_LL) & chain).float()       # lunge/lunge: being hit
+                # crossed an end line: paid once (the base env's out-of-bounds check lags a step, so the bout ends next step)
+                y = self._humanoid_root_states_list[i][:, 1].abs()
+                cross = (y > float(self.bounding_box[3]) + 0.1) & ~self._endline_pen[:, i] & chain
+                self._endline_pen[:, i] |= cross
+                reward = reward - self.dodge_imhit_w * cross.float()
             self.rew_buf[i * self.num_envs:(i + 1) * self.num_envs] = reward
 
             if i == 0:
@@ -634,6 +1210,43 @@ class HumanoidFencingDrills(HumanoidFencing):
         # the strike reward + the +5 bonus; the NEXT step switches to recovery).
         # Only in two-phase mode; otherwise the episode ends on the hit (see _drill_hit_done)
         # and _lunge_landed stays False, so the recovery branch is never selected.
+        # touch latch: agent 0 hit by agent 1, agent 1 hit by agent 0 (reset at each exchange switch)
+        self._touched[:, 0] |= self.sword_hit_list[1].squeeze(-1).bool()
+        self._touched[:, 1] |= self.sword_hit_list[0].squeeze(-1).bool()
+        if self.chain_exchanges:
+            # end of exchange 1: both stand for a random gap, then the roles swap (switch below, via _guard_steps)
+            lunge_now = (self.drill_ids == D_LUNGE_UPPER) | (self.drill_ids == D_LUNGE_GROIN)
+            in_exch = (self.drill_ids == D_DODGE) | (lunge_now & (self.opp_drill_ids == D_DODGE))
+            end1 = self._exch_bout & (self._chain_phase == 0) & (in_exch | self._exch_active) & (self._local_progress() >= self._strike_len())
+            ids = end1.nonzero(as_tuple=False).flatten()
+            if len(ids) > 0 and self.exch_dist_curriculum:
+                # exchange-1 lunge outcome: did the lunger touch the dodger before its lunge ended (front foot + grace)?
+                # With lunge_end_on_land off, any touch during the exchange counts.
+                if self.lunge_end_on_land:
+                    hit = torch.where(self._lunger_is_learner[ids], self._lunge_hit[ids, 0], self._lunge_hit[ids, 1]).float()
+                else:
+                    hit = torch.where(self._lunger_is_learner[ids], self._touched[ids, 1], self._touched[ids, 0]).float()
+                hit = hit[-self.exch_dist_window:]
+                slot = (self._exch_ptr + torch.arange(len(hit), device=self.device)) % self.exch_dist_window
+                self._exch_outcomes[slot] = hit
+                self._exch_ptr = int((self._exch_ptr + len(hit)) % self.exch_dist_window)
+            if len(ids) > 0:
+                lo, hi = self.chain_mid_steps
+                m = len(ids)
+                self._guard_steps[ids] = self.progress_buf[ids] + torch.randint(lo, hi + 1, (m,), device=self.device)
+                rand_lunge = torch.where(torch.rand(m, device=self.device) < 0.5,
+                                         torch.tensor(D_LUNGE_UPPER, device=self.device),
+                                         torch.tensor(D_LUNGE_GROIN, device=self.device))
+                learner_was_dodge = self.drill_ids[ids] == D_DODGE
+                dodge_t = torch.full_like(rand_lunge, D_DODGE)
+                self._guard_drill[ids] = torch.where(learner_was_dodge, rand_lunge, dodge_t)
+                self._guard_opp[ids] = torch.where(learner_was_dodge, dodge_t, rand_lunge)
+                self.drill_ids[ids] = D_STAND
+                self.opp_drill_ids[ids] = D_STAND
+                self.opp_frozen[ids] = True
+                self._lunge_landed[ids] = False
+                self._chain_phase[ids] = 1
+                self._exch_active[ids] = False
         if self.lunge_two_phase:
             lunge_mask = (self.drill_ids == D_LUNGE_UPPER) | (self.drill_ids == D_LUNGE_GROIN)
             learner_hit = self.sword_hit_list[0].squeeze(-1).bool()
@@ -646,12 +1259,85 @@ class HumanoidFencingDrills(HumanoidFencing):
                 self.opp_drill_ids[go] = self._guard_opp[go]
                 self.opp_frozen[go] = self._guard_opp[go] == D_STAND
                 self._lunge_landed[go] = False
+                self._touched[go] = False
+                self._exch_active[go] = self._exch_bout[go]
+                self._lunge_missed[go] = False
+                self._rf_lifted[go] = False
+                self._lunge_land_t[go] = -1
+                self._lunge_hit[go] = False
+                self._lunger_is_learner[go] = (self._guard_drill[go] == D_LUNGE_UPPER) | (self._guard_drill[go] == D_LUNGE_GROIN)
                 for i in range(self.num_agents):
                     self._sword_dir_0_list[i][go] = 0.0
+                g_ids = go.nonzero(as_tuple=False).flatten()
+                self._dodge_held[g_ids] = False
+                self._hold_dodgers(g_ids[self._exch_bout[g_ids]])   # v33 delayed dodger in rehearsal exchanges
+            self._release_dodgers()
+            if self.exch_lunge_max_steps > 0:
+                # exchange lunger stops lunging (drill -> stand) after its touch or the step cap
+                spent = self._exch_active & (self._local_progress() >= self.exch_lunge_max_steps)
+                l0 = (self.drill_ids == D_LUNGE_UPPER) | (self.drill_ids == D_LUNGE_GROIN)
+                l1 = (self.opp_drill_ids == D_LUNGE_UPPER) | (self.opp_drill_ids == D_LUNGE_GROIN)
+                m0 = self._exch_active & l0 & (spent | self._touched[:, 1])
+                m1 = self._exch_active & l1 & (spent | self._touched[:, 0])
+                self._lunge_missed[:, 0] |= m0 & ~self._touched[:, 1]
+                self._lunge_missed[:, 1] |= m1 & ~self._touched[:, 0]
+                self.drill_ids[m0] = D_STAND
+                self.opp_drill_ids[m1] = D_STAND
+            if self.lunge_end_on_land:
+                lp = self._local_progress()
+                rtoe = int(self._rfoot_ids[-1])   # R_Toe
+                for i, dids in ((0, self.drill_ids), (1, self.opp_drill_ids)):
+                    on = self._contact_forces_list[i][:, self._rfoot_ids].norm(dim=-1).sum(-1) > 50
+                    toe_z = self._rigid_body_pos_list[i][:, rtoe, 2]
+                    is_l = self._exch_active & ((dids == D_LUNGE_UPPER) | (dids == D_LUNGE_GROIN)) & (lp >= 0)
+                    self._rf_z0[:, i] = torch.where(is_l & (lp == 0), toe_z, self._rf_z0[:, i])
+                    opp_touched = self._touched[:, 1 - i]
+                    self._rf_lifted[:, i] |= is_l & ~on & (toe_z - self._rf_z0[:, i] > self.lunge_lift_height)
+                    landed_now = is_l & self._rf_lifted[:, i] & on & (self._lunge_land_t[:, i] < 0)
+                    self._lunge_land_t[:, i] = torch.where(landed_now, lp, self._lunge_land_t[:, i])
+                    ended = is_l & (self._lunge_land_t[:, i] >= 0) & (lp >= self._lunge_land_t[:, i] + self.lunge_land_grace)
+                    no_lift = is_l & ~self._rf_lifted[:, i] & (lp >= self.lunge_lift_deadline)
+                    stop = is_l & (ended | no_lift | opp_touched)
+                    self._lunge_missed[:, i] |= stop & ~opp_touched
+                    self._lunge_hit[:, i] |= stop & opp_touched
+                    dids[stop] = D_STAND
+                    self._lstat += torch.stack([(lp * landed_now).sum().float(), landed_now.sum().float(),
+                                                (no_lift & ~opp_touched).sum().float(), (stop & opp_touched).sum().float(), stop.sum().float()])
+            if self.exch_dist_curriculum:
+                self._curr_n += 1
+                if self._curr_n >= 32:
+                    self._curr_n = 0
+                    valid = self._exch_outcomes >= 0
+                    if valid.sum() >= 20:
+                        rate = float(self._exch_outcomes[valid].mean())
+                        lo, hi = self.exch_dist_bounds
+                        self.exch_dist = min(hi, max(lo, self.exch_dist + (self.exch_dist_step if rate > self.exch_dist_target else -self.exch_dist_step)))
+                        if self.dodge_delay_curriculum:
+                            dlo, dhi = self.dodge_delay_bounds
+                            st = -self.dodge_delay_step if rate > self.dodge_delay_target else self.dodge_delay_step
+                            self.dodge_delay = min(dhi, max(dlo, self.dodge_delay + st))
+                        if not hasattr(self, "_tb_scalars"):
+                            self._tb_scalars = {}
+                        self._tb_scalars["curriculum/exch1_hit_rate"] = rate
+                    if not hasattr(self, "_tb_scalars"):
+                        self._tb_scalars = {}
+                    self._tb_scalars["curriculum/exch_distance"] = self.exch_dist
+                    self._tb_scalars["curriculum/dodge_delay"] = self.dodge_delay
+                    land_sum, land_n, no_lift_n, touch_n, ended_n = self._lstat.tolist()
+                    if ended_n > 0:
+                        self._tb_scalars["curriculum/lunge_land_step"] = land_sum / max(land_n, 1.0)
+                        self._tb_scalars["curriculum/lunge_no_lift_frac"] = no_lift_n / ended_n
+                        self._tb_scalars["curriculum/lunge_touch_frac"] = touch_n / ended_n
+                    self._lstat.zero_()
             if self.lunge_recover_as_stand:
                 # runs before _compute_reset/_compute_observations, so the timeout and the next obs
                 # already use the stand drill (footwork_episode_length instead of the strike timeout)
-                self.drill_ids[newly & self.opp_frozen] = D_STAND
+                rs = newly & self.opp_frozen
+                if self.chain_mode:
+                    rs = rs & self._is_single   # chain segments set their own drills
+                self.drill_ids[rs] = D_STAND
+        if self.chain_mode:
+            self._chain_advance()
         return
 
     def _log_drill_rewards(self, reward):
@@ -661,6 +1347,12 @@ class HumanoidFencingDrills(HumanoidFencing):
             self._drill_rew_count = torch.zeros(NUM_DRILLS, device=self.device)
             self._drill_log_n = 0
         self._drill_rew_sum.scatter_add_(0, self.drill_ids, reward.detach())
+        if hasattr(self, "_form_obs"):
+            if not hasattr(self, "_form_acc"):
+                self._form_acc = {}
+            for k, (v, m) in self._form_obs.items():
+                sm, ct = self._form_acc.get(k, (0.0, 0.0))
+                self._form_acc[k] = (sm + (v * m.float()).sum(), ct + m.float().sum())
         self._drill_rew_count.scatter_add_(0, self.drill_ids, torch.ones_like(reward))
         self._drill_log_n += 1
         if self._drill_log_n >= 32:
@@ -674,6 +1366,10 @@ class HumanoidFencingDrills(HumanoidFencing):
             for d, name in enumerate(DRILL_NAMES):
                 if self._drill_rew_count[d] > 0:
                     self._tb_scalars[f"drills/{name}"] = means[d].item()
+            for k, (sm, ct) in getattr(self, "_form_acc", {}).items():
+                if ct > 0:
+                    self._tb_scalars[k] = (sm / ct).item()
+            self._form_acc = {}
             self._drill_rew_sum.zero_()
             self._drill_rew_count.zero_()
             self._drill_log_n = 0
@@ -688,11 +1384,17 @@ class HumanoidFencingDrills(HumanoidFencing):
         L = torch.full((self.num_envs,), float(self.strike_episode_length), device=self.device)
         if self.exchange_episode_length > 0:
             lunge = (self.drill_ids == D_LUNGE_UPPER) | (self.drill_ids == D_LUNGE_GROIN)
-            exch = (self.drill_ids == D_DODGE) | (lunge & (self.opp_drill_ids == D_DODGE))
+            exch = (self.drill_ids == D_DODGE) | (lunge & (self.opp_drill_ids == D_DODGE)) | self._exch_active
             L[exch] = float(self.exchange_episode_length)
         return L
 
     def _drill_hit_done(self):
+        if self.chain_mode:
+            # touches, timeouts and segment ends are handled by the chain; rehearsal envs use the per-drill rules
+            return torch.where(self._is_single, self._drill_hit_done_drills(), self._chain_done)
+        return self._drill_hit_done_drills()
+
+    def _drill_hit_done_drills(self):
         # Strike drills end on the strike_episode_length timeout. The LUNGE no longer
         # ends on its hit — it continues into the recovery phase (see _lunge_landed), so
         # the agent must land AND recover within the window. Dodge still ends when the
@@ -701,7 +1403,7 @@ class HumanoidFencingDrills(HumanoidFencing):
         done = torch.zeros(self.num_envs, dtype=torch.bool, device=self.device)
         if self.strike_episode_length > 0 or self.exchange_episode_length > 0:
             slen = self._strike_len()
-            done |= strike_mask & (slen > 0) & (self._local_progress() >= slen)
+            done |= (strike_mask | self._exch_active) & (slen > 0) & (self._local_progress() >= slen)
         if self.footwork_episode_length > 0:
             walk = (self.drill_ids == D_ADVANCE) | (self.drill_ids == D_RETREAT) | (self.drill_ids == D_STAND)
             done |= walk & (self._local_progress() >= self.footwork_episode_length)
@@ -709,7 +1411,8 @@ class HumanoidFencingDrills(HumanoidFencing):
             return done
         got_hit = self.sword_hit_list[1].squeeze(-1).bool()       # opponent hit agent 0
         dodge_mask = self.drill_ids == D_DODGE
-        done = done | (dodge_mask & got_hit)
+        first_of_chain = self._exch_bout & (self._chain_phase == 0) if self.chain_exchanges else torch.zeros_like(done)
+        done = done | (dodge_mask & got_hit & ~first_of_chain)
         if self.dodge_duel:
             # a touch by the LEARNER also ends the point (else it farms the +5 hit reward),
             # mirroring got_hit ending it when the opponent touches.
@@ -751,6 +1454,7 @@ class HumanoidFencingDrillsZ(HumanoidFencingDrills):
         if self.frozen_opp_policy == "zero":
             agent1 = actions[self.num_envs:2 * self.num_envs]
             agent1[self.opp_frozen] = 0
+        actions = self._apply_frozen_stand(actions)
         super().step_z(actions)
         return
 

@@ -35,6 +35,7 @@ def main(cfg_hydra: DictConfig) -> None:
     ck = torch.load(e.h2h_strategy_checkpoint, map_location=dev)
     net = StrategyNet(task.get_obs_size(), NUM_DRILLS).to(dev)
     net.load_state_dict(ck["strategy_net"])
+    net.masked = list(ck.get("masked_drills", []))   # drills this strategy was never allowed to pick
     net.eval()
     flat = FlatPolicy(e.h2h_flat_checkpoint, device=dev)
     flat_dim = flat.mean.shape[0]

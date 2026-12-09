@@ -40,6 +40,8 @@ def render_bout(cfg, task, low_level, net, out_path):
     n_bouts = int(cfg.env.get("n_record_bouts", 5))     # record this many bouts back-to-back
     ep_len = int(cfg.env.get("episode_length", 175))
     max_steps_per_bout = ep_len + 30                     # safety cap (timeout forces end at ep_len)
+    sample = bool(cfg.env.get("strategy_sample", False))
+    print(f"[Strategy] drill choice: {'sampled (as in training)' if sample else 'argmax'}")
 
     writer = imageio.get_writer(out_path, fps=30, macro_block_size=None)
     task.reset()
@@ -50,9 +52,13 @@ def render_bout(cfg, task, low_level, net, out_path):
         for s in range(max_steps_per_bout):
             obs = task.obs_buf
             if s % macro_K == 0:   # reselect drills at bout start and every macro_K
-                # both fencers use the SAME strategy net (deterministic: argmax)
-                d0 = net(torch.clamp(obs[:N], -5.0, 5.0))[0].argmax(-1)
-                d1 = net(torch.clamp(obs[N:2 * N], -5.0, 5.0))[0].argmax(-1)
+                # both fencers use the SAME strategy net: argmax by default, or sampled as in training
+                l0, l1 = net(torch.clamp(obs[:N], -5.0, 5.0))[0], net(torch.clamp(obs[N:2 * N], -5.0, 5.0))[0]
+                if sample:
+                    d0 = torch.distributions.Categorical(logits=l0).sample()
+                    d1 = torch.distributions.Categorical(logits=l1).sample()
+                else:
+                    d0, d1 = l0.argmax(-1), l1.argmax(-1)
                 task.drill_ids[:] = d0
                 task.opp_drill_ids[:] = d1
                 task.opp_frozen[:] = False   # both fencers active in a real bout
@@ -70,6 +76,9 @@ def render_bout(cfg, task, low_level, net, out_path):
                     verdict = "RED (opponent) SCORES"
                 elif bool(task._body_contact[0].item()):
                     verdict = "BODY CONTACT -- both penalized"
+                elif task.fall_termination and min(float(task._rigid_body_pos_list[i][0, task._head_id[0], 2])
+                                                   for i in range(2)) < task.fall_head_height:
+                    verdict = "FELL (%s)" % ("green" if float(task._rigid_body_pos_list[0][0, task._head_id[0], 2]) < task.fall_head_height else "red")
                 elif bool(task.out_bound[0].item()):
                     verdict = "OUT OF BOUNDS"
                 else:
@@ -132,11 +141,16 @@ def main(cfg_hydra: DictConfig) -> None:
     net = StrategyNet(task.get_obs_size(), NUM_DRILLS).to(task.device)
     ck = torch.load(cfg.env["strategy_checkpoint"], map_location=task.device)
     net.load_state_dict(ck["strategy_net"])
+    net.masked = list(ck.get("masked_drills", []))   # drills this strategy was never allowed to pick
     net.eval()
     print(f"[Strategy] loaded {cfg.env['strategy_checkpoint']} (iter {ck.get('iter', '?')})")
 
-    os.makedirs("output/renderings", exist_ok=True)
-    out_path = os.path.join("output/renderings", f"{cfg.exp_name}_bout.mp4")
+    from phc.utils.video_naming import ckpt_tag, unique_video_path, route_raw_recording, STRATEGY_DIR
+    route_raw_recording(task, STRATEGY_DIR)
+    stem = f"{cfg.exp_name}_{ckpt_tag(cfg.env['strategy_checkpoint'])}_drills-{ckpt_tag(cfg.env['low_level_checkpoint'])}"
+    if cfg.env.get("strategy_sample", False):
+        stem += "_sampled"
+    out_path = unique_video_path(STRATEGY_DIR, stem)
     render_bout(cfg, task, task.low_level_policy, net, out_path)
 
 

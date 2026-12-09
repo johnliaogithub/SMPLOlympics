@@ -828,6 +828,41 @@ class AMPSelfPlayAgent(common_agent.CommonAgent):
             obs_batch_out = torch.cat([obs_batch_out, obs_batch[:, self.agent_0_running_mean_std.mean_size:]], dim=-1)
         return obs_batch_out
 
+    def _stand_anchor_loss(self, obs_batch, mu, sigma):
+        """v32: KL(current policy || reference stand policy) on samples whose drill is stand, so the trainable
+        stand stays near the reference (v24) posture. Both are Gaussians over Z with the same fixed sigma, so the
+        KL is sum_d (mu - mu_ref)^2 / (2 sigma^2). Averaged over the whole minibatch (non-stand rows count 0), times
+        env.stand_anchor_w. Off when env.stand_anchor_checkpoint is empty."""
+        task = self.vec_env.env.task
+        ck = task.cfg["env"].get("stand_anchor_checkpoint", "")
+        w = float(task.cfg["env"].get("stand_anchor_w", 0.0))
+        if not ck or w <= 0:
+            return torch.zeros((), device=mu.device)
+        from phc.env.tasks.humanoid_fencing_drills import NUM_DRILLS, D_STAND
+        if getattr(self, "_stand_ref", None) is None:
+            from phc.train_fencing_strategy import FrozenLowLevelPolicy
+            self._stand_ref = FrozenLowLevelPolicy(ck, NUM_DRILLS, device=mu.device)
+            self._anchor_acc = [0.0, 0.0, 0]
+        m = obs_batch[:, -NUM_DRILLS + D_STAND] > 0.5          # raw obs: the drill one-hot is the last NUM_DRILLS dims
+        if not m.any():
+            return torch.zeros((), device=mu.device)
+        with torch.no_grad():
+            ids = torch.full((int(m.sum()),), D_STAND, dtype=torch.long, device=mu.device)
+            mu_ref = self._stand_ref(obs_batch[m], ids)
+        kl = (((mu[m] - mu_ref) ** 2) / (2 * sigma[m] ** 2)).sum(-1)   # per stand sample
+        # W&B: mean stand-sample KL and the stand share of the batch, flushed through the env's tb scalars
+        acc = self._anchor_acc
+        acc[0] += float(kl.mean().detach()); acc[1] += float(m.float().mean()); acc[2] += 1
+        if acc[2] >= 6:   # one epoch (1 minibatch x 6 mini-epochs)
+            if not hasattr(task, "_tb_scalars"):
+                task._tb_scalars = {}
+            task._tb_scalars["anchor/stand_kl"] = acc[0] / acc[2]
+            task._tb_scalars["anchor/stand_frac"] = acc[1] / acc[2]
+            print(f"[anchor] stand KL {acc[0] / acc[2]:.3f}  stand share {acc[1] / acc[2]:.2f}  w {w}  "
+                  f"rehearsal envs {float(task._is_single.float().mean()):.2f}")
+            self._anchor_acc = [0.0, 0.0, 0]
+        return w * kl.sum() / mu.shape[0]
+
     def calc_gradients(self, input_dict):
         
         self.set_train()
@@ -923,6 +958,7 @@ class AMPSelfPlayAgent(common_agent.CommonAgent):
                 c_loss = c_info['critic_loss']
 
                 b_loss = self.bound_loss(mu)
+                anchor_loss = self._stand_anchor_loss(obs_batch, mu, sigma)
 
                 a_loss = torch.mean(a_loss)
                 c_loss = torch.mean(c_loss)
@@ -935,7 +971,7 @@ class AMPSelfPlayAgent(common_agent.CommonAgent):
                 disc_loss = disc_info['disc_loss']
 
                 loss = a_loss + self.critic_coef * c_loss - self.entropy_coef * entropy + self.bounds_loss_coef * b_loss \
-                    + self._disc_coef * disc_loss
+                    + self._disc_coef * disc_loss + anchor_loss
                 
                 
                 a_clip_frac = torch.mean(a_info['actor_clipped'].float())

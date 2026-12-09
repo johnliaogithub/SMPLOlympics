@@ -22,7 +22,125 @@ from phc.utils.flags import flags
 from phc.run_hydra import parse_sim_params
 from phc.train_fencing_strategy import FrozenLowLevelPolicy
 from phc.visualize_drills import label_frame
-from phc.env.tasks.humanoid_fencing_drills import NUM_DRILLS, D_DODGE, D_LUNGE_UPPER, D_LUNGE_GROIN
+from phc.env.tasks.humanoid_fencing_drills import NUM_DRILLS, D_DODGE, D_LUNGE_UPPER, D_LUNGE_GROIN, D_STAND, DRILL_NAMES
+
+
+@torch.no_grad()
+def render_chain31(cfg, task, low_level, out_path):
+    """v31 chain mode: one bout per entry of CHAIN_EVAL_ORDER, run exactly as in training (nothing forced except the
+    template). Labels: template, segment k/n, both drills, gap. One fixed camera per bout."""
+    from phc.env.tasks.humanoid_fencing_drills import SEG_NAMES, CHAIN_TEMPLATE_CODES
+    order = list(cfg.env.get("chain_eval_order", ["A", "C", "D", "E", "counter", "LL", "random", "random", "counter", "LL"]))
+    gym, sim = task.gym, task.sim
+    cam = task.recorder_camera_handles[0]; env0 = task.envs[0]; N = task.num_envs
+    if cam == -1:
+        raise RuntimeError("Recorder camera not created — launch with +record_video=True")
+    writer = imageio.get_writer(out_path, fps=30, macro_block_size=None)
+    head = int(task._head_id[0]); summary = []
+    for b, name in enumerate(order):
+        task.chain_force_template = name
+        task.reset()
+        n = int(task._seg_n[0]); segs = [SEG_NAMES[int(x)] for x in task._seg[0, :n]]
+        mid = None; touches = []; prev_idx = 0; end = "max-steps"
+        for t in range(int(task.max_episode_length)):
+            obs = task.obs_buf
+            k = int(task._seg_idx[0])   # segment this step belongs to (a touch can end it within the step)
+            task.step(torch.cat([low_level(obs[:N], task.drill_ids), low_level(obs[N:2 * N], task.opp_drill_ids)], 0))
+            r0 = task._humanoid_root_states_list[0][0, 0:3].cpu().numpy(); r1 = task._humanoid_root_states_list[1][0, 0:3].cpu().numpy()
+            if mid is None:
+                mid = (r0 + r1) / 2.0
+            if bool(task.sword_hit_list[0][0]) and not any(x[0] == k and x[1] == "learner" for x in touches): touches.append((k, "learner"))
+            if bool(task.sword_hit_list[1][0]) and not any(x[0] == k and x[1] == "opp" for x in touches): touches.append((k, "opp"))
+            gap = float(((r1 - r0)[:2] ** 2).sum() ** 0.5)
+            gym.set_camera_location(cam, env0, gymapi.Vec3(mid[0] + 6.5, mid[1], 2.0), gymapi.Vec3(mid[0], mid[1], 1.0))
+            if task.device != 'cpu':
+                gym.fetch_results(sim, True)
+            gym.step_graphics(sim); gym.render_all_camera_sensors(sim)
+            img = gym.get_camera_image(sim, env0, cam, gymapi.IMAGE_COLOR)
+            img = img.reshape(img.shape[0], -1, 4)[..., :3]
+            d0, d1 = DRILL_NAMES[int(task.drill_ids[0])], DRILL_NAMES[int(task.opp_drill_ids[0])]
+            kn = int(task._seg_idx[0])
+            if not bool(task.reset_buf[0].item()):   # v34 ripostes are inserted mid-bout: refresh the segment list
+                n = int(task._seg_n[0]); segs = [SEG_NAMES[int(x)] for x in task._seg[0, :n]]
+            rip = " RIPOSTE" if bool(getattr(task, "_riposte", torch.zeros(1, dtype=torch.bool))[0]) and kn < n else ""
+            sub = f"seg {min(kn, n - 1) + 1}/{n} [{' '.join(segs)}]  learner {d0} / opp {d1}{rip}   gap {gap:.2f} m   step {t + 1}"
+            writer.append_data(label_frame(img, f"bout {b + 1}/{len(order)}: {name}", sub))
+            if bool(task.reset_buf[0].item()):
+                hz = min(float(task._rigid_body_pos_list[i][0, head, 2]) for i in range(2))
+                end = "fall" if hz < task.fall_head_height else ("chain done" if bool(task._chain_done[0]) else "left strip / timeout")
+                break
+        line = f"[bout {b + 1}] {name:8s} {' '.join(segs):24s} touches (segment#, who): {[(k + 1, w) for k, w in touches]}  ended: {end} at step {t + 1}"
+        print(line); summary.append(line)
+    writer.close()
+    print("\n=== chained bouts (v31) ===")
+    for l in summary: print("  " + l)
+    print(f"\n============ dodge eval saved to {out_path} ============")
+
+
+@torch.no_grad()
+def render_chain(cfg, task, low_level, out_path):
+    """v27 chained exchanges: the env runs the whole bout (lead-in, exchange 1, mid stand, swapped
+    exchange 2); nothing is forced. Even bouts: learner dodges first; odd bouts: learner lunges first.
+    Lunge target alternates upper/groin. One fixed camera per bout (re-centring at each exchange was disorienting)."""
+    gym, sim = task.gym, task.sim
+    cam = task.recorder_camera_handles[0]; env0 = task.envs[0]; N = task.num_envs
+    if cam == -1:
+        raise RuntimeError("Recorder camera not created — launch with +record_video=True")
+    n_bouts = int(cfg.env.get("n_eval_bouts", 10))
+    task.lunge_vs_dodge_prob = 1.0
+    writer = imageio.get_writer(out_path, fps=30, macro_block_size=None)
+    short = {D_DODGE: "DODGE", D_LUNGE_UPPER: "LUNGE-UPPER", D_LUNGE_GROIN: "LUNGE-GROIN", D_STAND: "stand"}
+    summary = []
+    for bout in range(n_bouts):
+        dodge_first = bout % 2 == 0
+        target = D_LUNGE_UPPER if (bout // 2) % 2 == 0 else D_LUNGE_GROIN
+        probs = torch.zeros(NUM_DRILLS, device=task.device); probs[D_DODGE if dodge_first else target] = 1.0
+        task.drill_probs = probs
+        task.reset()
+        if dodge_first:
+            task._guard_opp[:] = target
+        res = [{"roles": None, "learner_touch": False, "opp_touch": False} for _ in range(2)]
+        ex = -1; mid = None; end = "max-steps"; t = 0; was_active = False
+        for t in range(int(task.max_episode_length)):
+            prev = int(task.drill_ids[0])
+            obs = task.obs_buf
+            task.step(torch.cat([low_level(obs[:N], task.drill_ids), low_level(obs[N:2 * N], task.opp_drill_ids)], 0))
+            d0, d1 = int(task.drill_ids[0]), int(task.opp_drill_ids[0])
+            r0 = task._humanoid_root_states_list[0][0, 0:3].cpu().numpy(); r1 = task._humanoid_root_states_list[1][0, 0:3].cpu().numpy()
+            if mid is None:
+                mid = (r0 + r1) / 2.0
+            active = bool(task._exch_active[0]) if hasattr(task, "_exch_active") else d0 != D_STAND
+            if active and not was_active:
+                ex += 1; res[ex]["roles"] = (short[d0], short[d1])
+            in_ex = active or was_active
+            was_active = active
+            if in_ex:
+                if bool(task.sword_hit_list[0][0]): res[ex]["learner_touch"] = True
+                if bool(task.sword_hit_list[1][0]): res[ex]["opp_touch"] = True
+            gap = float(((r1 - r0)[:2] ** 2).sum() ** 0.5)
+            gym.set_camera_location(cam, env0, gymapi.Vec3(mid[0] + 6.0, mid[1], 2.0), gymapi.Vec3(mid[0], mid[1], 1.0))
+            if task.device != 'cpu':
+                gym.fetch_results(sim, True)
+            gym.step_graphics(sim); gym.render_all_camera_sensors(sim)
+            img = gym.get_camera_image(sim, env0, cam, gymapi.IMAGE_COLOR)
+            img = img.reshape(img.shape[0], -1, 4)[..., :3]
+            if not active:
+                phase = "en garde (lead-in)" if ex < 0 else "stand (between exchanges)"
+            else:
+                phase = f"exchange {ex + 1}: learner {short[d0]} vs opp {short[d1]}"
+            writer.append_data(label_frame(img, f"chained bout {bout + 1}/{n_bouts}", f"{phase}   gap {gap:.2f} m   step {t + 1}"))
+            if bool(task.reset_buf[0].item()):
+                heads = [float(task._rigid_body_pos_list[i][0, task._head_id[0], 2]) for i in range(2)]
+                end = "fall" if min(heads) < task.fall_head_height else ("touch" if res[max(ex, 0)]["opp_touch"] and d0 == D_DODGE else "timeout")
+                break
+        line = f"[bout {bout + 1}] " + "  |  ".join(
+            f"ex{k + 1} learner {r['roles'][0]} vs {r['roles'][1]}: learner touched={'Y' if r['learner_touch'] else 'n'} opp touched={'Y' if r['opp_touch'] else 'n'}"
+            for k, r in enumerate(res) if r["roles"] is not None) + f"  |  ended: {end} at step {t + 1}"
+        print(line); summary.append(line)
+    writer.close()
+    print("\n=== chained bouts ===")
+    for l in summary: print("  " + l)
+    print(f"\n============ dodge eval saved to {out_path} ============")
 
 
 @torch.no_grad()
@@ -114,8 +232,14 @@ def main(cfg_hydra: DictConfig) -> None:
                      "headless": cfg.headless, "device": cfg.device})
     task, env = parse_task(args, cfg, cfg_train, sim_params)
     low_level = FrozenLowLevelPolicy(cfg.env["low_level_checkpoint"], NUM_DRILLS, device=task.device)
-    os.makedirs("output/renderings", exist_ok=True)
-    render(cfg, task, low_level, os.path.join("output/renderings", "dodge_eval.mp4"))
+    from phc.utils.video_naming import ckpt_tag, unique_video_path, route_raw_recording, DRILLS_DIR
+    route_raw_recording(task, DRILLS_DIR)
+    if getattr(task, "chain_mode", False):
+        render_chain31(cfg, task, low_level, unique_video_path(DRILLS_DIR, f"chain_eval_{ckpt_tag(cfg.env['low_level_checkpoint'])}"))
+    elif getattr(task, "chain_exchanges", False):
+        render_chain(cfg, task, low_level, unique_video_path(DRILLS_DIR, f"dodge_eval_chain_{ckpt_tag(cfg.env['low_level_checkpoint'])}"))
+    else:
+        render(cfg, task, low_level, unique_video_path(DRILLS_DIR, f"dodge_eval_{ckpt_tag(cfg.env['low_level_checkpoint'])}"))
 
 
 if __name__ == '__main__':
