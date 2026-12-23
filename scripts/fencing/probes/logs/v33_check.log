@@ -1,0 +1,3 @@
+RESULT counts: {'held steps (chain)': 6684, 'held steps (rehearsal)': 1175, 'released at hold (chain)': 1080, 'released at hold (rehearsal)': 193}
+RESULT violations: {'dodge before hold over': 0, 'held but not stand': 0, 'held past hold': 0}
+RESULT sampled holds now: mean 5.82 min 5 max 7 | delay value start 6.30 end 5.75 (curriculum updates every 32 steps)

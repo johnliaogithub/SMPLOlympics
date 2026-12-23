@@ -1,0 +1,12 @@
+  [bout 1] A        S LD DL S DL             touches (segment#, who): []  ended: fall at step 126
+  [bout 2] C        S RA LD S                touches (segment#, who): [(3, 'learner'), (4, 'learner')]  ended: chain done at step 107
+  [bout 3] D        S LD S DL LD S LD DL S DL LD touches (segment#, who): [(2, 'learner'), (3, 'learner')]  ended: chain done at step 249
+  [bout 4] E        RA AR S DL LD            touches (segment#, who): []  ended: chain done at step 145
+  [bout 5] counter  S LD DL S                touches (segment#, who): []  ended: chain done at step 102
+  [bout 6] LL       S LL                     touches (segment#, who): [(2, 'learner'), (2, 'opp')]  ended: chain done at step 36
+  [bout 7] random   S AR AR                  touches (segment#, who): []  ended: chain done at step 104
+  [bout 8] random   S DL LD S RA DL LD       touches (segment#, who): []  ended: chain done at step 183
+  [bout 9] counter  S LD DL S                touches (segment#, who): []  ended: chain done at step 116
+  [bout 10] LL       S LL                     touches (segment#, who): [(2, 'learner')]  ended: chain done at step 36
+============ dodge eval saved to output/renderings/drills/chain_eval_v35.mp4 ============
+============ Video saved to output/renderings/drills/dodge_eval-2026-12-08-20-26-19.mp4 ============

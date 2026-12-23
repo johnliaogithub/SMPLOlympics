@@ -1,0 +1,25 @@
+RESULT learner riposte hits (stat) 65
+RESULT steps with +1000 for learner 1574
+RESULT learner survived dodges 1360
+RESULT learner ripostes 698
+RESULT opp ripostes 702
+RESULT opp riposte hits 71
+RESULT ENV learner survive payouts (chains) 1470
+RESULT   ...followed by learner riposte (LD, flagged) 806
+RESULT   ...env reset this step 269
+RESULT   ...was itself a riposte (no re-riposte) 664
+RESULT   ...other (BAD) 0
+RESULT survived non-riposte dodge -> next seg 2636
+RESULT   ...next is mirrored riposte 1604
+RESULT VIOL riposte flagged w/o survived dodge 0
+RESULT VIOL riposte after riposte 0
+RESULT VIOL held dodger in riposte 0
+RESULT held dodger in normal exch (sanity >0) 14143
+RESULT VIOL seg_n > max 0
+RESULT example (t, env, now at idx, chain): (28, 285, 2, ['S', 'LD', 'S', 'DL'])
+RESULT example (t, env, now at idx, chain): (28, 306, 2, ['S', 'LD', 'S', 'DL', 'S', 'LD', 'S', 'DL'])
+RESULT example (t, env, now at idx, chain): (29, 10, 2, ['S', 'DL', 'S', 'LD'])
+RESULT example (t, env, now at idx, chain): (30, 202, 2, ['S', 'DL', 'S', 'LD'])
+RESULT example (t, env, now at idx, chain): (30, 318, 2, ['S', 'DL', 'S', 'LD'])
+RESULT example (t, env, now at idx, chain): (31, 370, 2, ['S', 'DL', 'S', 'DL', 'S'])
+RESULT max seg_n 12

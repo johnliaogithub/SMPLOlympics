@@ -1,0 +1,4 @@
+RESULT stand    n= 573135 contact   91% | slip while in contact p25 0.011 p50 0.026 p75 0.089 p90 0.425 p95 1.064 | >0.1: 23.0% >0.3: 11.7%  planted (old 0.91)  sv=0.05: 0.52  sv=0.10: 0.64  sv=0.20: 0.73  dodge slip cost (w=1): 0.224
+RESULT dodge    n= 137278 contact   81% | slip while in contact p25 0.043 p50 0.112 p75 0.327 p90 1.229 p95 1.837 | >0.1: 53.2% >0.3: 26.4%  planted (old 0.81)  sv=0.05: 0.19  sv=0.10: 0.32  sv=0.20: 0.46  dodge slip cost (w=1): 0.393
+RESULT advance  n=  80324 contact   79% | slip while in contact p25 0.046 p50 0.110 p75 0.461 p90 1.504 p95 2.009 | >0.1: 52.8% >0.3: 29.8%  planted (old 0.79)  sv=0.05: 0.18  sv=0.10: 0.31  sv=0.20: 0.44  dodge slip cost (w=1): 0.394
+RESULT retreat  n=  90195 contact   88% | slip while in contact p25 0.034 p50 0.087 p75 0.343 p90 1.859 p95 2.782 | >0.1: 46.1% >0.3: 26.4%  planted (old 0.88)  sv=0.05: 0.26  sv=0.10: 0.41  sv=0.20: 0.54  dodge slip cost (w=1): 0.396

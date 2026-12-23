@@ -1,0 +1,9 @@
+RESULT base dof props (agent 0, first 3 dofs): stiffness [800. 800. 800.] damping [80. 80. 80.] effort [3.4e+38 3.4e+38 3.4e+38]
+RESULT env 5 (b=0.5) after set: stiffness [400. 400. 400.] effort [1.7e+38 1.7e+38 1.7e+38]
+RESULT strength | n | hit% by gap 1.6-1.9 / 1.9-2.1 / 2.1-2.3 / 2.3-2.5 | lunger travel p50 (gap>=2.1) | peak fwd speed p50 | steps to hit p50 | head min p10 | fell in lunge% | fell in stand per 1000 steps
+RESULT   1.0  n=3050  hit  99.9 /  99.7 /  95.1 /  23.9 | travel 0.49 | speed 1.23 | t_hit 15.0 | head 1.16 | fell  0.0% | stand falls 0.00
+RESULT   0.9  n=3059  hit 100.0 /  99.7 /  96.7 /  30.8 | travel 0.51 | speed 1.24 | t_hit 16.0 | head 1.15 | fell  0.0% | stand falls 0.00
+RESULT   0.8  n=3062  hit  99.8 /  99.5 /  93.3 /  30.8 | travel 0.51 | speed 1.23 | t_hit 16.0 | head 1.13 | fell  0.0% | stand falls 0.00
+RESULT   0.7  n=3066  hit 100.0 /  98.7 /  84.1 /  24.1 | travel 0.51 | speed 1.16 | t_hit 16.0 | head 1.11 | fell  0.0% | stand falls 0.00
+RESULT   0.6  n=3063  hit  99.3 /  96.7 /  54.0 /   8.2 | travel 0.48 | speed 1.04 | t_hit 15.0 | head 1.11 | fell  0.0% | stand falls 0.00
+RESULT   0.5  n=3060  hit  84.2 /  89.4 /  34.7 /   0.8 | travel 0.45 | speed 0.98 | t_hit 15.0 | head 1.11 | fell  0.4% | stand falls 0.00

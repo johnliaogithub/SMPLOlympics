@@ -1,0 +1,12 @@
+  [bout 1] A        S LD S DL                touches (segment#, who): [(2, 'learner'), (3, 'learner'), (4, 'opp')]  ended: chain done at step 118
+  [bout 2] C        S RA LD S                touches (segment#, who): [(3, 'learner'), (4, 'learner')]  ended: chain done at step 105
+  [bout 3] D        S LD S DL S LD S DL      touches (segment#, who): [(2, 'learner'), (3, 'learner')]  ended: fall at step 107
+  [bout 4] E        RA AR S DL LD            touches (segment#, who): [(5, 'learner')]  ended: chain done at step 146
+  [bout 5] counter  S LD DL LD S             touches (segment#, who): [(2, 'learner'), (3, 'learner'), (4, 'opp'), (4, 'learner'), (5, 'learner')]  ended: chain done at step 111
+  [bout 6] LL       S LL                     touches (segment#, who): [(2, 'learner'), (2, 'opp')]  ended: chain done at step 34
+  [bout 7] random   S AR AR                  touches (segment#, who): []  ended: chain done at step 104
+  [bout 8] random   S DL LD S RA DL          touches (segment#, who): [(2, 'opp'), (3, 'opp'), (3, 'learner'), (4, 'learner'), (4, 'opp')]  ended: left strip / timeout at step 106
+  [bout 9] counter  S LD DL S                touches (segment#, who): [(2, 'learner'), (3, 'learner'), (3, 'opp'), (4, 'opp')]  ended: chain done at step 104
+  [bout 10] LL       S LL                     touches (segment#, who): [(2, 'learner'), (2, 'opp')]  ended: chain done at step 35
+============ dodge eval saved to output/renderings/drills/chain_eval_fencing_drills_v35_noanchor.mp4 ============
+============ Video saved to output/renderings/drills/dodge_eval-2026-12-08-22-19-07.mp4 ============

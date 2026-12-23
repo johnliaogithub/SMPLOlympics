@@ -1,0 +1,10 @@
+RESULT target=stand, WIN=30 | p50 (p90) | airborne = neither foot on the ground
+RESULT pol    n     hit   root travel     toe travel     peak fwd speed   toe lift      any airborne  airborne>=3 steps  fell
+RESULT v33   4578   99.8%  0.34 (0.47)  0.50 (0.62)  1.10 (1.37)  0.28 (0.32)    0.2%          0.0%         0.0%
+RESULT v34   4587   99.5%  0.29 (0.36)  0.49 (0.57)  1.00 (1.20)  0.26 (0.29)    0.7%          0.0%         0.0%
+RESULT v35   4580  100.0%  0.36 (0.42)  0.56 (0.65)  1.18 (1.37)  0.31 (0.35)    1.2%          0.0%         0.0%
+RESULT target=dodge, WIN=30 | p50 (p90) | airborne = neither foot on the ground
+RESULT pol    n     hit   root travel     toe travel     peak fwd speed   toe lift      any airborne  airborne>=3 steps  fell
+RESULT v33   4578   64.0%  0.45 (0.53)  0.63 (0.76)  1.14 (1.40)  0.31 (0.35)    2.0%          0.0%         0.0%
+RESULT v34   4587   53.6%  0.29 (0.44)  0.53 (0.61)  0.88 (1.29)  0.29 (0.31)    0.7%          0.0%         0.0%
+RESULT v35   4580   67.0%  0.37 (0.50)  0.63 (0.72)  1.09 (1.41)  0.37 (0.42)    4.2%          0.0%         0.0%

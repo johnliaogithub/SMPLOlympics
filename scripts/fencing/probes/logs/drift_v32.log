@@ -1,0 +1,13 @@
+RESULT stand segment -> next | n | fencer0 backs off p50/mean | fencer1 backs off p50/mean | gap start -> end (mean)
+RESULT   roles: LD = f0 lunges, f1 dodges; DL = f0 dodges, f1 lunges; LL = both lunge
+RESULT   AR  lead-in  n= 519  f0 -0.010/-0.010  f1 -0.009/-0.009  gap 1.84 -> 1.83
+RESULT   DL  lead-in  n= 735  f0 -0.011/-0.011  f1 -0.011/-0.010  gap 1.85 -> 1.82
+RESULT   LD  lead-in  n= 731  f0 -0.010/-0.010  f1 -0.010/-0.009  gap 1.84 -> 1.82
+RESULT   LL  lead-in  n= 120  f0 -0.009/-0.009  f1 -0.010/-0.009  gap 1.85 -> 1.83
+RESULT   RA  lead-in  n= 481  f0 -0.007/-0.007  f1 -0.010/-0.009  gap 1.84 -> 1.83
+RESULT   AR  mid      n=  72  f0 -0.042/-0.025  f1 +0.070/+0.040  gap 2.19 -> 2.22
+RESULT   DL  mid      n=1238  f0 -0.094/-0.105  f1 +0.155/+0.142  gap 2.20 -> 2.25
+RESULT   LD  mid      n=1269  f0 +0.150/+0.135  f1 -0.093/-0.103  gap 2.20 -> 2.23
+RESULT   LL  mid      n=  39  f0 -0.042/+0.007  f1 +0.070/+0.042  gap 2.10 -> 2.15
+RESULT   RA  mid      n=  64  f0 -0.035/+0.016  f1 +0.078/+0.033  gap 2.17 -> 2.23
+RESULT by upcoming role (LD+DL): future lunger backs +0.084 (n=3973), future dodger backs -0.069

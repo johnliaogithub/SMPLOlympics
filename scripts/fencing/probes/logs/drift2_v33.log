@@ -1,0 +1,36 @@
+RESULT stand segment -> next | n | fencer0 backs off p50/mean | fencer1 backs off p50/mean | gap start -> end (mean)
+RESULT   roles: LD = f0 lunges, f1 dodges; DL = f0 dodges, f1 lunges; LL = both lunge
+RESULT   AR  lead-in  n= 533  f0 -0.009/-0.007  f1 -0.008/-0.006  gap 1.84 -> 1.83
+RESULT   DL  lead-in  n= 758  f0 -0.008/-0.009  f1 -0.009/-0.008  gap 1.85 -> 1.83
+RESULT   LD  lead-in  n= 754  f0 -0.009/-0.007  f1 -0.008/-0.007  gap 1.85 -> 1.83
+RESULT   LL  lead-in  n= 123  f0 -0.010/-0.013  f1 -0.013/-0.010  gap 1.84 -> 1.82
+RESULT   RA  lead-in  n= 492  f0 -0.009/-0.008  f1 -0.008/-0.008  gap 1.85 -> 1.83
+RESULT   AR  mid      n=  76  f0 +0.011/+0.019  f1 +0.085/+0.103  gap 1.98 -> 2.11
+RESULT   DL  mid      n=1361  f0 -0.158/-0.177  f1 +0.185/+0.272  gap 2.02 -> 2.13
+RESULT   LD  mid      n=1387  f0 +0.185/+0.285  f1 -0.168/-0.180  gap 2.01 -> 2.12
+RESULT   LL  mid      n=  44  f0 +0.035/+0.046  f1 +0.029/+0.115  gap 1.97 -> 2.15
+RESULT   RA  mid      n=  65  f0 +0.051/+0.107  f1 +0.088/+0.117  gap 2.02 -> 2.26
+RESULT mid stands split by (segment before, segment after): f0 backs / f1 backs (mean)
+RESULT   - -> S -> AR  n= 533  f0 -0.007  f1 -0.006
+RESULT   - -> S -> DL  n= 758  f0 -0.009  f1 -0.008
+RESULT   - -> S -> LD  n= 754  f0 -0.007  f1 -0.007
+RESULT   - -> S -> LL  n= 123  f0 -0.013  f1 -0.010
+RESULT   - -> S -> RA  n= 492  f0 -0.008  f1 -0.008
+RESULT   AR -> S -> DL  n= 276  f0 -0.105  f1 +0.159
+RESULT   DL -> S -> AR  n=  24  f0 +0.314  f1 -0.205
+RESULT   DL -> S -> DL  n=  32  f0 +0.362  f1 -0.213
+RESULT   DL -> S -> LD  n=1052  f0 +0.338  f1 -0.219
+RESULT   DL -> S -> RA  n=  25  f0 +0.424  f1 -0.231
+RESULT   LD -> S -> AR  n=  40  f0 -0.168  f1 +0.309
+RESULT   LD -> S -> DL  n=1050  f0 -0.213  f1 +0.318
+RESULT   LD -> S -> LD  n=  27  f0 -0.235  f1 +0.351
+RESULT   LD -> S -> LL  n=  20  f0 -0.265  f1 +0.441
+RESULT   LD -> S -> RA  n=  26  f0 -0.183  f1 +0.462
+RESULT   RA -> S -> LD  n= 300  f0 +0.155  f1 -0.101
+RESULT gap change over each segment type (mean, all chain segments): gap delta | f0 backs | f1 backs
+RESULT   AR  n=1218  gap +0.138  f0 -0.511  f1 +0.646
+RESULT   DL  n=1785  gap +0.077  f0 +0.235  f1 -0.172
+RESULT   LD  n=1774  gap +0.073  f0 -0.174  f1 +0.234
+RESULT   RA  n=1179  gap +0.137  f0 +0.625  f1 -0.492
+RESULT   S   n=5593  gap +0.054  f0 +0.026  f1 +0.022
+RESULT by upcoming role (LD+DL): future lunger backs +0.177 (n=4260), future dodger backs -0.118

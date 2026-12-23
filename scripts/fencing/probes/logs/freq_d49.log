@@ -1,0 +1,17 @@
+RESULT delay 4.9, 4474 dodge exchanges (LD+DL, chains). Touched 45.6%
+RESULT   hips-first lead (m)        p10 0.00  p50 0.07  p90 0.12
+RESULT   peak back speed (m/s)      p10 0.31  p50 0.75  p90 1.44
+RESULT   back during exchange (m)   p10 0.02  p50 0.21  p90 0.55
+RESULT   carry-over after (m)       p10 -0.01  p50 0.08  p90 0.58
+RESULT   lunger root travel (m)     p10 0.00  p50 0.24  p90 0.50
+RESULT   crossover step: 39.5%
+RESULT reference-like (survived, crossover, speed >= 1.0 m/s, 0.30-0.65 m back in the exchange): 20.3% (n=908); hips-first >= 5 cm among them 93% (all dodges 58%)
+RESULT   all dodges      gap at exchange end p50 2.02 (<=2.3 m: 84.2%) | gap 25 steps later p50 2.15 (<=2.3 m: 69.8%)
+RESULT   survived        gap at exchange end p50 2.20 (<=2.3 m: 71.2%) | gap 25 steps later p50 2.30 (<=2.3 m: 49.9%)
+RESULT   reference-like  gap at exchange end p50 2.20 (<=2.3 m: 74.0%) | gap 25 steps later p50 2.43 (<=2.3 m: 26.3%)
+RESULT   lunger travel -0.9-0.1 m: n=1586  touched  75.9%  reference-like   3.8%  lean p50 0.076  speed p50 0.52
+RESULT   lunger travel  0.1-0.2 m: n= 462  touched  63.2%  reference-like  19.7%  lean p50 0.095  speed p50 0.77
+RESULT   lunger travel  0.2-0.3 m: n= 537  touched  47.9%  reference-like  38.9%  lean p50 0.099  speed p50 1.22
+RESULT   lunger travel  0.3-0.4 m: n= 704  touched  19.3%  reference-like  40.2%  lean p50 0.073  speed p50 1.12
+RESULT   lunger travel  0.4-0.6 m: n=1117  touched  11.7%  reference-like  22.7%  lean p50 0.032  speed p50 1.00
+RESULT   lunger travel  0.6-9.0 m: n=  68  touched  29.4%  reference-like  14.7%  lean p50 0.029  speed p50 1.15

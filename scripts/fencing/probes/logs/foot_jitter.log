@@ -1,0 +1,23 @@
+RESULT per foot (both fencers, both feet); rates per second at 30 Hz
+RESULT pol   drill          foot-s trav m/s on-ground   micro  steps/s  micro/s flicker/s reversal/s  slip m/s  slip share
+RESULT v24   advance          2176    0.868       27%     18%     1.33     0.98      4.73       0.54     0.151        17%
+RESULT v33   advance          1879    0.658       43%     22%     0.90     1.11      4.04       0.92     0.181        27%
+RESULT v34   advance          2054    0.636       45%     21%     0.98     1.13      4.26       0.84     0.176        27%
+RESULT v24   retreat          2146    0.996       36%     12%     1.39     0.82      4.59       0.77     0.228        23%
+RESULT v33   retreat          1865    0.870       48%     15%     0.77     0.85      3.33       0.55     0.273        31%
+RESULT v34   retreat          2163    0.723       51%     19%     0.69     0.88      3.21       0.29     0.241        33%
+RESULT v24   stand           12714    0.280       50%     25%     0.44     0.57      1.91       0.37     0.092        32%
+RESULT v33   stand           11818    0.274       56%     22%     0.42     0.50      1.74       0.33     0.102        37%
+RESULT v34   stand           12233    0.260       55%     23%     0.53     0.55      2.01       0.37     0.097        37%
+RESULT v24   lunge_upper      1627    0.725       24%      3%     0.95     0.30      2.95       0.77     0.105        14%
+RESULT v33   lunge_upper      2002    0.735       22%      2%     0.97     0.25      2.73       0.73     0.103        14%
+RESULT v34   lunge_upper      1696    0.710       21%      3%     0.93     0.28      2.89       1.23     0.093        13%
+RESULT v24   lunge_groin      1595    0.735       22%      4%     0.88     0.31      2.89       0.77     0.102        14%
+RESULT v33   lunge_groin      1970    0.727       22%      3%     0.93     0.26      2.70       0.65     0.103        14%
+RESULT v34   lunge_groin      1802    0.674       22%      3%     0.93     0.31      2.89       1.08     0.093        14%
+RESULT v24   dodge            2455    0.416       49%      9%     0.70     0.53      2.56       0.51     0.137        32%
+RESULT v33   dodge            3296    0.658       47%     12%     0.66     0.86      3.24       0.73     0.205        31%
+RESULT v34   dodge            2853    0.514       47%     10%     1.07     0.61      3.58       0.73     0.157        30%
+RESULT v24   stand-exch        693    0.275       42%     19%     0.53     0.52      1.91       0.28     0.075        27%
+RESULT v33   stand-exch        688    0.176       55%     16%     0.29     0.38      1.18       0.27     0.069        38%
+RESULT v34   stand-exch        701    0.191       53%     14%     0.46     0.43      1.68       0.36     0.067        35%

@@ -1,0 +1,67 @@
+[viz] low-level policy: output/HumanoidIm/fencing_drills_v33/Humanoid.pth
+[record] exchange recipe: v33 +env.exchange_guard_prob=1.0 +env.exchange_guard_steps=[20,40] +env.lunge_guard_prob=0.5 +env.lunge_guard_steps=[10,40] +env.dodge_guard_w=0.15 +env.lunge_end_on_land=True +env.lunge_land_grace=2 +env.lunge_lift_deadline=15 +env.lunge_lift_height=0.08 +env.exch_dist_curriculum=True +env.exch_dist_init=1.8 +env.exch_dist_step=0 +env.exch_dist_jitter=0.15 +env.dodge_delay_init=4.9
+Importing module 'gym_38' (/pub0/johnliao/isaacgym/python/isaacgym/_bindings/linux-x86_64/gym_38.so)
+Setting GYM_USD_PLUG_INFO_PATH to /pub0/johnliao/isaacgym/python/isaacgym/_bindings/linux-x86_64/usd/plugInfo.json
+PyTorch version 2.4.1+cu121
+Device count 1
+/pub0/johnliao/isaacgym/python/isaacgym/_bindings/src/gymtorch
+Using /pub0/johnliao/.cache/torch_extensions/py38_cu121 as PyTorch extensions root...
+Emitting ninja build file /pub0/johnliao/.cache/torch_extensions/py38_cu121/gymtorch/build.ninja...
+Building extension module gymtorch...
+Allowing ninja to set a default number of workers... (overridable by setting the environment variable MAX_JOBS=N)
+ninja: no work to do.
+Loading extension module gymtorch...
+2026-11-25 16:41:32,795 - INFO - logger - logger initialized
+MOVING MOTION DATA TO GPU, USING CACHE: False
+MOVING MOTION DATA TO GPU, USING CACHE: False
+Gym has been unmaintained since 2022 and does not support NumPy 2.0 amongst other critical functionality.
+Please upgrade to Gymnasium, the maintained drop-in replacement of Gym, or contact the authors of your software and request that they upgrade.
+Users of this version of Gym should be able to simply replace 'import gym' with 'import gymnasium as gym' in the vast majority of cases.
+See the migration guide at https://gymnasium.farama.org/introduction/migration_guide/ for additional information.
+Importing module 'rlgpu_38' (/pub0/johnliao/isaacgym/python/isaacgym/_bindings/linux-x86_64/rlgpu_38.so)
+torch_deterministic: False
+torch_deterministic: False
+torch_deterministic: False
+Setting seed: 0
+Not connected to PVD
++++ Using GPU PhysX
+Physics Engine: PhysX
+Physics Device: cuda:0
+GPU Pipeline: enabled
+!!!! Using modified SMPL starting pose !!!!
+ATTEMPTING TO WRITE XML TO: /tmp/j73liao/smpl_humanoid_96f36f1e-f58f-470d-a027-326ab029131a.xml
+Using VHACD cache directory '/pub0/johnliao/.isaacgym/vhacd'
+Found existing convex decomposition for mesh './/phc/data/assets/mjcf/../mesh/sword_blade.stl'
+Found existing convex decomposition for mesh './/phc/data/assets/mjcf/../mesh/sword_hilt.stl'
+Humanoid Weights [72.29254491176107]
+
+****************************** Current motion keys ******************************
+Sampling motion: tensor([0], device='cuda:0')
+standing
+*********************************************************************************
+
+0it [00:00, ?it/s]0it [00:00, ?it/s]
+  0%|          | 0/1 [00:00<?, ?it/s]100%|██████████| 1/1 [00:00<00:00, 17119.61it/s]
+Loaded 1 motions with a total length of 33.300s and 1000 frames.
+
+[Curriculum] Config 'v2': Fix locomotion collapse: maintain vel/facing throughout all stages
+=> loading checkpoint 'output/HumanoidIm/pulse_vae_iclr/Humanoid.pth'
+RL device:  cuda:0
+=> loading checkpoint 'output/HumanoidIm/fencing_drills_v33/Humanoid.pth'
+[LowLevel] loaded output/HumanoidIm/fencing_drills_v33/Humanoid.pth  (obs_dim=520, Z_dim=32)
+============ Recording to output/renderings/drills/drill_viz-2026-11-25-16-41-49.mp4 ============
+[trace dodge t=  0] drill=stand opp_drill=stand guard=33 root0=(-0.40,-0.87) root1=(+0.21,+0.87) got_hit=False learner: head_z=1.52 spine_up=1.00 hit=False landed=False | opp: frozen=True head_z=1.52 spine_up=1.00 lean_toward_learner=+0.02m | learner: split(R ahead of L)=+0.12m gap=1.85m episode_progress=1 reset_buf=False
+[trace dodge t=  5] drill=stand opp_drill=stand guard=33 root0=(-0.40,-0.87) root1=(+0.21,+0.88) got_hit=False learner: head_z=1.48 spine_up=1.00 hit=False landed=False | opp: frozen=True head_z=1.48 spine_up=1.00 lean_toward_learner=+0.01m | learner: split(R ahead of L)=+0.21m gap=1.85m episode_progress=6 reset_buf=False
+[trace dodge t= 10] drill=stand opp_drill=stand guard=33 root0=(-0.39,-0.86) root1=(+0.19,+0.86) got_hit=False learner: head_z=1.46 spine_up=1.00 hit=False landed=False | opp: frozen=True head_z=1.47 spine_up=1.00 lean_toward_learner=-0.00m | learner: split(R ahead of L)=+0.43m gap=1.82m episode_progress=11 reset_buf=False
+[trace dodge t= 15] drill=stand opp_drill=stand guard=33 root0=(-0.39,-0.86) root1=(+0.19,+0.85) got_hit=False learner: head_z=1.46 spine_up=1.00 hit=False landed=False | opp: frozen=True head_z=1.47 spine_up=1.00 lean_toward_learner=-0.00m | learner: split(R ahead of L)=+0.44m gap=1.80m episode_progress=16 reset_buf=False
+[trace dodge t= 20] drill=stand opp_drill=stand guard=33 root0=(-0.38,-0.87) root1=(+0.19,+0.84) got_hit=False learner: head_z=1.45 spine_up=1.00 hit=False landed=False | opp: frozen=True head_z=1.46 spine_up=1.00 lean_toward_learner=-0.01m | learner: split(R ahead of L)=+0.44m gap=1.81m episode_progress=21 reset_buf=False
+[trace dodge t= 25] drill=stand opp_drill=stand guard=33 root0=(-0.39,-0.88) root1=(+0.19,+0.84) got_hit=False learner: head_z=1.46 spine_up=1.00 hit=False landed=False | opp: frozen=True head_z=1.47 spine_up=1.00 lean_toward_learner=-0.01m | learner: split(R ahead of L)=+0.44m gap=1.81m episode_progress=26 reset_buf=False
+[trace dodge t= 30] drill=stand opp_drill=stand guard=33 root0=(-0.39,-0.89) root1=(+0.19,+0.83) got_hit=False learner: head_z=1.46 spine_up=1.00 hit=False landed=False | opp: frozen=True head_z=1.47 spine_up=1.00 lean_toward_learner=-0.01m | learner: split(R ahead of L)=+0.44m gap=1.81m episode_progress=31 reset_buf=False
+[trace dodge t= 35] drill=stand opp_drill=lunge_upper guard=33 root0=(-0.40,-0.89) root1=(+0.18,+0.83) got_hit=False learner: head_z=1.46 spine_up=1.00 hit=False landed=False | opp: frozen=False head_z=1.47 spine_up=1.00 lean_toward_learner=+0.00m | learner: split(R ahead of L)=+0.44m gap=1.81m episode_progress=36 reset_buf=False
+[trace dodge t= 40] drill=dodge opp_drill=lunge_upper guard=33 root0=(-0.41,-0.93) root1=(+0.11,+0.83) got_hit=False learner: head_z=1.44 spine_up=0.99 hit=False landed=False | opp: frozen=False head_z=1.41 spine_up=0.98 lean_toward_learner=+0.05m | learner: split(R ahead of L)=+0.43m gap=1.83m episode_progress=41 reset_buf=False
+Red Hit
+[viz] rendered drill 5 (dodge)
+
+============ Combined drill video saved to output/renderings/drills/drill_viz_v33_2.mp4 ============
+============ Video saved to output/renderings/drills/drill_viz-2026-11-25-16-41-49.mp4 ============
+scripts/fencing/record_fencing_drills.sh: line 90: 737501 Segmentation fault      (core dumped) python phc/visualize_drills.py project_name=SMPLOlympics num_agents=2 learning=amp_z_self_play_no_disc exp_name=drill_viz env=env_amp_z env.num_envs=1 env.task=HumanoidFencingDrillsZ env.enableTaskObs=True env.stateInit=Start robot=smpl_humanoid_fencing '+env.models=[output/HumanoidIm/pulse_vae_iclr/Humanoid.pth]' env.motion_file=./sample_data/amass_isaac_standing_upright_slim.pkl headless=True +record_video=True env.episode_length=175 +env.strike_episode_length=70 +env.exchange_episode_length=28 +env.strike_spawn_half_dist=1.0 +env.dodge_duel=False +env.dodge_pure=True +env.dodge_evade_w=1.0 +env.dodge_evade_gate=1.5 +env.dodge_footback_w=0.5 +env.lateral_spawn_jitter=0.5 +env.heading_spawn_jitter=0.3 +env.hit_use_blade=False +env.hit_dist=0.15 +env.tip_lead_margin=0.06 +env.hit_swept=True +env.frozen_opp_policy=stand +env.footwork_episode_length=90 +env.fall_termination=True +env.lunge_recover_as_stand=True ${EXCH_ARGS} "+env.low_level_checkpoint=${LOW_LEVEL}" +env.clip_len=120 "$@"

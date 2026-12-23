@@ -148,3 +148,4 @@ gh-md-toc
 scripts/fencing/export_threejs.py
 scripts/fencing/export_threejs_args.txt
 scripts/fencing/THREEJS_HANDOFF.md
+!scripts/fencing/probes/logs/*.log

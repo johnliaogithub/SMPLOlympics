@@ -1,0 +1,6 @@
+RESULT delay 2.7 | lunger vs dodger: lunge hit rate | gap at lunge start p50 | dodger back p50 | end gap p50 | end gap <= 2.3 m
+   lunger v33 vs dodger v33: n=3812  hit 56.0%  gap 1.83  dodger back +0.84  end gap 2.22  in range 74.6%
+   lunger v33 vs dodger v34: n=3795  hit 77.5%  gap 1.83  dodger back +0.51  end gap 1.91  in range 100.0%
+   lunger v34 vs dodger v33: n=3811  hit 59.5%  gap 1.82  dodger back +0.82  end gap 2.28  in range 51.7%
+   lunger v34 vs dodger v34: n=3815  hit 74.1%  gap 1.83  dodger back +0.49  end gap 1.97  in range 99.6%
+

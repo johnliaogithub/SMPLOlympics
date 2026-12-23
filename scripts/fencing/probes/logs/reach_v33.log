@@ -1,0 +1,14 @@
+RESULT lunge vs a fencer that only stands (dodger fed the STAND drill): hit rate by gap at lunge start
+RESULT   gap 1.4-1.5  n= 398  hit  94.2%  target moved back p50 -0.08
+RESULT   gap 1.5-1.6  n= 442  hit  99.8%  target moved back p50 -0.07
+RESULT   gap 1.6-1.7  n= 467  hit 100.0%  target moved back p50 -0.01
+RESULT   gap 1.7-1.8  n= 490  hit 100.0%  target moved back p50 +0.02
+RESULT   gap 1.8-1.9  n= 490  hit 100.0%  target moved back p50 +0.04
+RESULT   gap 1.9-2.0  n= 447  hit 100.0%  target moved back p50 +0.04
+RESULT   gap 2.0-2.1  n= 434  hit  99.8%  target moved back p50 +0.04
+RESULT   gap 2.1-2.2  n= 463  hit  99.1%  target moved back p50 +0.04
+RESULT   gap 2.2-2.3  n= 551  hit  90.0%  target moved back p50 +0.02
+RESULT   gap 2.3-2.4  n= 564  hit  48.0%  target moved back p50 +0.02
+RESULT   gap 2.4-2.5  n= 579  hit   2.9%  target moved back p50 +0.02
+RESULT   gap 2.5-2.6  n= 568  hit   0.0%  target moved back p50 +0.02
+RESULT   gap 2.6-2.7  n= 347  hit   0.0%  target moved back p50 +0.02
