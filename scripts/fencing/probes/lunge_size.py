@@ -12,12 +12,15 @@ from phc.train_fencing_strategy import FrozenLowLevelPolicy
 from phc.env.tasks.humanoid_fencing_drills import NUM_DRILLS, D_STAND
 POLS = {"v33": "output/HumanoidIm/fencing_drills_v33/Humanoid.pth", "v34": "output/HumanoidIm/fencing_drills_v34/Humanoid.pth",
         "v35": "output/HumanoidIm/fencing_drills_v35/Humanoid.pth"}
+if os.environ.get("LS_POLS"):   # e.g. LS_POLS=v35,v35_noanchor (folder suffix after fencing_drills_)
+    POLS = {v: f"output/HumanoidIm/fencing_drills_{v}/Humanoid.pth" for v in os.environ["LS_POLS"].split(",")}
 WIN = 30
 @hydra.main(version_base=None, config_path="/pub0/johnliao/SMPLOlympics/phc/data/cfg", config_name="config")
 def main(c):
     cfg, task = make_task(c, test=False, seed=0)
     N = task.num_envs; dev = task.device; H = task._head_id[0]; names = list(POLS); tgt = os.environ.get("TARGET", "stand")
     pol = {k: FrozenLowLevelPolicy(v, NUM_DRILLS, device=dev) for k, v in POLS.items()}
+    dodger = FrozenLowLevelPolicy("output/HumanoidIm/fencing_drills_v34/Humanoid.pth", NUM_DRILLS, device=dev)   # fixed target
     grp = torch.arange(N, device=dev) % len(names)
     task.step_counter = task.warmup_time + 10; task.reset()
     rtoe = int(task._rfoot_ids[-1])
@@ -33,7 +36,7 @@ def main(c):
             for k, nm in enumerate(names):
                 a0 = torch.where((grp == k)[:, None], pol[nm](obs[:N], task.drill_ids), a0)
             od = torch.full_like(task.opp_drill_ids, D_STAND) if tgt == "stand" else task.opp_drill_ids
-            task.step(torch.cat([a0, pol["v34"](obs[N:2 * N], od)], 0))
+            task.step(torch.cat([a0, dodger(obs[N:2 * N], od)], 0))
             rs = task.reset_buf.bool()
             r0 = task._humanoid_root_states_list[0][:, :2]; r1 = task._humanoid_root_states_list[1][:, :2]
             head = task._rigid_body_pos_list[0][:, H, 2]; toe = task._rigid_body_pos_list[0][:, rtoe]

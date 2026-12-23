@@ -1419,3 +1419,37 @@ User: v35's lunges look bigger and more forceful, some too big (one fencer jumpe
 - Nothing was committed between v26 and commit e288759, so v27–v35 launched from uncommitted code, and W&B recorded only commit 5f0aed3 with no diff.
 - e288759 reproduces v34, v35 and v35-noanchor (everything added later is off by default; v35-noanchor's code is exactly e288759) and very likely v32/v33 (not verified). The code for v27–v31 is not recoverable.
 - `train_fencing_drills.sh` now saves `git_commit_*.txt` and `git_diff_*.patch` into the run folder at launch and warns when there are uncommitted changes.
+
+### v35 no-anchor results (2026-12-08, run 8hqdopft, 180000 → 182000)
+
+| | v35 (anchor on), last 2000 epochs | No-anchor, first 25% | No-anchor, last 25% |
+|---|---|---|---|
+| Stand foot slip (m/s) | 0.235 | 0.226 | **0.205** |
+| Retreat / advance foot slip | 0.576 / 0.379 | 0.550 / 0.374 | 0.497 / 0.356 |
+| Dodge foot slip | 0.473 | 0.476 | 0.429 |
+| Gap drift per footwork segment | +0.17 | +0.16 | **+0.10** |
+| Stand reward | 0.76 | 0.80 | 0.80 |
+| Stand sword up (far) | 0.92 | 0.92 | 0.85 |
+| Dodger delay (lunge hits held ~40%) | 2.9 | 5.0 | **10.1** |
+| Riposte touches per survived dodge | 25% | 7% | 30% |
+| Falls (stand / exchange) | 0.7% / 0.4% | 0.4% / 0.2% | 0.8% / 0.5% |
+
+- With the anchor off, stand slip finally fell (−13% in 2000 epochs; flat for 6000 with it on), and retreat/dodge slip and gap drift fell too. So the anchor was blocking the anti-shuffle.
+- But the lunge changed shape (`probes/lunge_size.py`, `LS_POLS=v35,v35_noanchor`, ~9200 lunges each, v34 dodger as the fixed target):
+
+| Lunger | Target | Hits | Root travel | Front-toe travel | Peak speed | Toe lift | Both feet off the ground | Fell |
+|---|---|---|---|---|---|---|---|---|
+| v35 | stand | 99.9% | 0.36 (0.42) m | 0.56 (0.65) m | 1.18 (1.37) m/s | 0.31 (0.35) m | 0.8% | 0% |
+| no-anchor | stand | 99.9% | 0.38 (0.50) | 0.34 (0.43) | 1.05 (1.28) | 0.15 (0.23) | 3.0% | 0% |
+| v35 | v34 dodger | 66.3% | 0.37 (0.50) | 0.63 (0.72) | 1.09 (1.41) | 0.37 (0.42) | 4.7% | 0% |
+| no-anchor | v34 dodger | **99.9%** | 0.51 (0.71) | 0.43 (0.56) | 1.26 (1.52) | 0.18 (0.28) | **22.3%** | 0% |
+
+  - The front foot steps ~20 cm shorter and lifts half as high, while the hips travel further and faster and both feet leave the ground in 22% of lunges against the dodger: more of a hop/glide than a lunge. It hits the v34 dodger every time.
+  - In training the dodger delay climbed to 10 steps to hold the lunge at 40%, so its own dodger also got much harder to hit (the two co-adapted).
+- Clip: `output/renderings/drills/chain_eval_fencing_drills_v35_noanchor.mp4` (delay 1.2 as the v35 clip; one fall in bout 3).
+
+## Open questions (2026-12-23)
+
+1. **No-anchor lunge.** Does the no-anchor lunge still look like a lunge? Compare `chain_eval_fencing_drills_v35_noanchor.mp4` with `chain_eval_v35.mp4`. Measured: shorter front step, hips travel further, both feet off the ground in 22% of lunges vs the v34 dodger (v35: 5%), hits it 99.9%.
+2. **Stand anchor.** How to keep the stand stable without pinning it to v24's footwork (v24 shuffles too)? Without the anchor, foot slip and gap drift fall, but the stand's sword discipline loosens (92% → 85%) and the lunge changes shape. Options: a weaker anchor, an anchor on everything but the feet, or no anchor with the stand-sword terms watched.
+3. **Dodge at a true 1.8 m.** v34/v35's dodger stays in counter range but gets hit about twice as often as v33's (no delay: 65% vs 30% against the v33 lunge). Training numbers hide this because exchanges start at drifted gaps (~2.0–2.2 m). Related: what a real dodge is (reference: chain_eval_v33 bout 1, first exchange, a hips-first backstep).

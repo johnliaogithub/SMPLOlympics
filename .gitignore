@@ -144,3 +144,7 @@ new_trials
 gh-md-toc
 
 /data
+# three.js website viewer export (local only, not part of the research record)
+scripts/fencing/export_threejs.py
+scripts/fencing/export_threejs_args.txt
+scripts/fencing/THREEJS_HANDOFF.md
