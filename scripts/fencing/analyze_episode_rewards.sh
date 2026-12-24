@@ -9,7 +9,7 @@
 #   reward_analysis_plot.png — matplotlib figure
 
 export LD_LIBRARY_PATH=/pub0/johnliao/miniconda3/envs/isaac/lib:$LD_LIBRARY_PATH
-cd /pub0/johnliao/SMPLOlympics
+cd /pub0/johnliao/SMPLOlympics-cr
 
 CHECKPOINT="${1:?Usage: bash analyze_episode_rewards.sh <checkpoint.pth>}"
 shift

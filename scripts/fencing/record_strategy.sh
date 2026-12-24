@@ -6,7 +6,7 @@
 # Defaults: latest strategy.pth on drills-v7.
 
 export LD_LIBRARY_PATH=/pub0/johnliao/miniconda3/envs/isaac/lib:$LD_LIBRARY_PATH
-cd /pub0/johnliao/SMPLOlympics
+cd /pub0/johnliao/SMPLOlympics-cr
 
 # smpl_local_robot writes the generated humanoid XML here; a tmp-cleaner can wipe
 # it between runs, which crashes env creation with a FileNotFoundError. Recreate it.

@@ -6,7 +6,7 @@
 #   bash scripts/fencing/paper/train_flat_baseline.sh <seed> [max_epochs=40000]
 # Output: output/HumanoidIm/paper_flat_s<seed>/   (rerun the same command to resume)
 export LD_LIBRARY_PATH=/pub0/johnliao/miniconda3/envs/isaac/lib:$LD_LIBRARY_PATH
-cd /pub0/johnliao/SMPLOlympics
+cd /pub0/johnliao/SMPLOlympics-cr
 mkdir -p /tmp/j73liao
 if [[ -z "$CUDA_VISIBLE_DEVICES" ]]; then
     export CUDA_DEVICE_ORDER=PCI_BUS_ID

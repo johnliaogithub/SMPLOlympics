@@ -4,7 +4,7 @@
 #   bash scripts/fencing/paper/train_strategy.sh <drills_seed> [iters=2000] [hydra overrides]
 # Output: output/HumanoidIm/paper_strategy_s<seed>/ (saves every 500 iters; rerun the same command to resume)
 export LD_LIBRARY_PATH=/pub0/johnliao/miniconda3/envs/isaac/lib:$LD_LIBRARY_PATH
-cd /pub0/johnliao/SMPLOlympics
+cd /pub0/johnliao/SMPLOlympics-cr
 mkdir -p /tmp/j73liao
 SEED="${1:?usage: $0 <drills_seed> [iters]}"
 ITERS="${2:-2000}"

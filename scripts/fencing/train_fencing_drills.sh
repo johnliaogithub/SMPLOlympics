@@ -22,7 +22,7 @@
 # experience must never be used for updates.
 
 export LD_LIBRARY_PATH=/pub0/johnliao/miniconda3/envs/isaac/lib:$LD_LIBRARY_PATH
-cd /pub0/johnliao/SMPLOlympics
+cd /pub0/johnliao/SMPLOlympics-cr
 
 # smpl_local_robot writes the generated humanoid XML to /tmp/j73liao (hardcoded in
 # humanoid.py); a tmp-cleaner wipes it between runs -> FileNotFoundError on env creation. Recreate it.

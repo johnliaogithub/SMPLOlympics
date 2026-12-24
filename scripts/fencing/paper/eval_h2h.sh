@@ -2,7 +2,7 @@
 # Head-to-head bouts: strategy (on drills seed <seed>) vs the flat baseline (seed 0). See phc/paper/eval_h2h.py.
 #   bash scripts/fencing/paper/eval_h2h.sh <seed> <side 0|1> <tag> [hydra overrides, e.g. +env.contact_term_dist=0]
 export LD_LIBRARY_PATH=/pub0/johnliao/miniconda3/envs/isaac/lib:$LD_LIBRARY_PATH
-cd /pub0/johnliao/SMPLOlympics
+cd /pub0/johnliao/SMPLOlympics-cr
 mkdir -p /tmp/j73liao
 SEED="${1:?usage: $0 <seed> <side> <tag>}"; SIDE="${2:?side}"; TAG="${3:?tag}"
 python phc/paper/eval_h2h.py \

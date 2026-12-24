@@ -2,7 +2,7 @@
 # After training: evaluate every paper checkpoint, then draw all figures.
 #   bash scripts/fencing/paper/make_figures.sh
 # Output: output/paper/metrics.csv, output/paper/metrics_table.tex, output/paper/figures/*, output/paper/video/*
-cd /pub0/johnliao/SMPLOlympics
+cd /pub0/johnliao/SMPLOlympics-cr
 export PATH=/pub0/johnliao/miniconda3/envs/isaac/bin:$PATH
 for d in output/HumanoidIm/paper_drills_s*; do
   s=${d##*_s}; bash scripts/fencing/paper/eval_motion.sh ours $d/Humanoid.pth ours_s$s | grep -E "^\s+(fall|engarde|foot|jerk|bouts_with)|\[eval\]"

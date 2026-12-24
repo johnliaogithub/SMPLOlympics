@@ -4,7 +4,7 @@
 #   bash scripts/fencing/paper/filmstrip.sh flat <flat checkpoint>   <tag> ['+env.film_steps=[20,60,100,140]']
 # Output: output/paper/figures/filmstrip_<tag>.png/.pdf (+ single frames), output/paper/video/bout_<tag>.mp4
 export LD_LIBRARY_PATH=/pub0/johnliao/miniconda3/envs/isaac/lib:$LD_LIBRARY_PATH
-cd /pub0/johnliao/SMPLOlympics
+cd /pub0/johnliao/SMPLOlympics-cr
 mkdir -p /tmp/j73liao
 METHOD="${1:?usage: $0 ours|flat <checkpoint> <tag>}"; CKPT="${2:?checkpoint}"; TAG="${3:?tag}"
 [[ -f "${CKPT}" ]] || { echo "[error] checkpoint not found: ${CKPT}"; exit 1; }

@@ -3,7 +3,7 @@
 # Usage: bash scripts/fencing/eval_dodge_components.sh [low_level_checkpoint] [tag]
 # Output: output/eval/dodge_components_<tag>.csv and .png
 export LD_LIBRARY_PATH=/pub0/johnliao/miniconda3/envs/isaac/lib:$LD_LIBRARY_PATH
-cd /pub0/johnliao/SMPLOlympics
+cd /pub0/johnliao/SMPLOlympics-cr
 mkdir -p /tmp/j73liao
 LOW_LEVEL="${1:-output/HumanoidIm/fencing_drills_v23/Humanoid.pth}"
 TAG="${2:-$(basename $(dirname ${LOW_LEVEL}))}"

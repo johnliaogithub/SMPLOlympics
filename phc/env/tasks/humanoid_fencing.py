@@ -105,6 +105,8 @@ class HumanoidFencing(humanoid_amp_task.HumanoidAMPTask):
         # ENV_AUDIT E1: resetting any env zeroed EVERY env's hit-frame (win) counter, swallowing ~97% of
         # wins. True = zero only the envs being reset. False reproduces the old behavior.
         self.win_counter_per_env = cfg["env"].get("win_counter_per_env", True)
+        # ENV_AUDIT E10 fix (see post_physics_step). Off by default so existing recipes keep their dynamics.
+        self.game_state_fresh = cfg["env"].get("game_state_fresh", False)
         self.env_ids_all = torch.arange(self.num_envs).to(self.device)
         self.warmup_time = int(250/self.dt)
         self.step_counter = 0
@@ -171,6 +173,11 @@ class HumanoidFencing(humanoid_amp_task.HumanoidAMPTask):
 
     def post_physics_step(self):
         self._update_curriculum()
+        # ENV_AUDIT E10: check_game_state reads the sim tensors, which are only refreshed inside
+        # super().post_physics_step(), so out-of-bounds and hits used the previous step's positions.
+        # Refreshing first is idempotent (the base class refreshes again).
+        if self.game_state_fresh:
+            self._refresh_sim_tensors()
         self.out_bound, self.red_win, self.green_win = self.check_game_state()
         self.step_counter += 1
         super().post_physics_step()

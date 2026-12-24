@@ -25,7 +25,7 @@
 #   bash train_fencing_curriculum.sh v2 auto max_epochs=50000    # v2, auto + extra hydra arg
 
 export LD_LIBRARY_PATH=/pub0/johnliao/miniconda3/envs/isaac/lib:$LD_LIBRARY_PATH
-cd /pub0/johnliao/SMPLOlympics
+cd /pub0/johnliao/SMPLOlympics-cr
 
 # --- Parse version argument ---
 VERSION="${1:-v2}"

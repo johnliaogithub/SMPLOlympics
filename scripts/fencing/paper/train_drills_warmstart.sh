@@ -3,7 +3,7 @@
 # the development checkpoint. One output dir per seed; all seeds start from the same weights.
 #   bash scripts/fencing/paper/train_drills_warmstart.sh <seed> [epochs=6000] [init_checkpoint]
 # Output: output/HumanoidIm/paper_drills_s<seed>/
-cd /pub0/johnliao/SMPLOlympics
+cd /pub0/johnliao/SMPLOlympics-cr
 SEED="${1:?usage: $0 <seed> [epochs] [init_checkpoint]}"
 EPOCHS="${2:-6000}"
 INIT="${3:-output/HumanoidIm/fencing_drills_v23/Humanoid_00144000.pth}"

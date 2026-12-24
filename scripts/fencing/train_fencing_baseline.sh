@@ -10,7 +10,7 @@
 # Example: bash train_fencing_baseline.sh env.num_envs=32 learning.params.config.minibatch_size=1024
 
 export LD_LIBRARY_PATH=/pub0/johnliao/miniconda3/envs/isaac/lib:$LD_LIBRARY_PATH
-cd /pub0/johnliao/SMPLOlympics
+cd /pub0/johnliao/SMPLOlympics-cr
 
 python phc/run_hydra.py \
     project_name=SMPLOlympics \

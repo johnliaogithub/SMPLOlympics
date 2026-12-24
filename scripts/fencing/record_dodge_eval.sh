@@ -5,7 +5,7 @@
 #   bash scripts/fencing/record_dodge_eval.sh [low_level_checkpoint]
 
 export LD_LIBRARY_PATH=/pub0/johnliao/miniconda3/envs/isaac/lib:$LD_LIBRARY_PATH
-cd /pub0/johnliao/SMPLOlympics
+cd /pub0/johnliao/SMPLOlympics-cr
 mkdir -p /tmp/j73liao   # smpl_local_robot writes the humanoid XML here (hardcoded)
 
 if [[ -z "$CUDA_VISIBLE_DEVICES" ]]; then

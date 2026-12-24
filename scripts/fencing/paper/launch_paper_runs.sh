@@ -2,7 +2,7 @@
 # Launch all paper training runs in the background (logs in output/paper/logs/).
 #   GPU 1 (24 GB): flat baseline seed 0 + drills seed 0     GPU 0 (11 GB): drills seeds 1, then 2
 # Each run needs ~8.7 GB. Check progress: tail -f output/paper/logs/*.log
-cd /pub0/johnliao/SMPLOlympics
+cd /pub0/johnliao/SMPLOlympics-cr
 # GPU numbers below are nvidia-smi numbers; without this, CUDA orders GPUs fastest-first and
 # CUDA_VISIBLE_DEVICES=1 lands on the 11 GB card.
 export CUDA_DEVICE_ORDER=PCI_BUS_ID
