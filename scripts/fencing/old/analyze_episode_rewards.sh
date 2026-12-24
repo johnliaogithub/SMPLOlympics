@@ -2,7 +2,7 @@
 # Run one test episode and plot per-step reward component breakdown.
 #
 # Usage:
-#   bash scripts/fencing/analyze_episode_rewards.sh <checkpoint.pth> [extra hydra args...]
+#   bash scripts/fencing/old/analyze_episode_rewards.sh <checkpoint.pth> [extra hydra args...]
 #
 # Output:
 #   reward_analysis.csv      — per-step log (step, raw components, weights)
@@ -46,7 +46,7 @@ python phc/run_hydra.py \
 echo ""
 if [[ -f reward_analysis.csv ]]; then
     echo "[Analyze] Plotting..."
-    python scripts/fencing/plot_episode_rewards.py reward_analysis.csv
+    python scripts/fencing/old/plot_episode_rewards.py reward_analysis.csv
 else
     echo "[Analyze] ERROR: reward_analysis.csv not found — did the episode complete?"
 fi

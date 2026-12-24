@@ -3,7 +3,7 @@
 #   - stand comes from the frozen v24 stand (paper_drills_s1 @ 150000), as in drills v29-v31 (stopgap; v32 should drop it)
 #   - step_left / step_right are masked out (dropped in drills v31)
 #   - logs drill usage, which drill follows a lunge, and sampled drill sequences (W&B table + drill_sequences.txt)
-#   bash scripts/fencing/train_strategy_v11.sh [iters=2000] [hydra overrides]
+#   bash scripts/fencing/old/train_strategy_v11.sh [iters=2000] [hydra overrides]
 export LD_LIBRARY_PATH=/pub0/johnliao/miniconda3/envs/isaac/lib:$LD_LIBRARY_PATH
 cd /pub0/johnliao/SMPLOlympics
 mkdir -p /tmp/j73liao

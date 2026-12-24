@@ -10,6 +10,319 @@ config flags (logged to W&B) rather than code replacements. See v5.
 
 ---
 
+## Open questions (2026-12-23)
+
+1. **No-anchor lunge.** Does the no-anchor lunge still look like a lunge? Compare `chain_eval_fencing_drills_v35_noanchor.mp4` with `chain_eval_v35.mp4`. Measured: shorter front step, hips travel further, both feet off the ground in 22% of lunges vs the v34 dodger (v35: 5%), hits it 99.9%.
+2. **Stand anchor.** How to keep the stand stable without pinning it to v24's footwork (v24 shuffles too)? Without the anchor, foot slip and gap drift fall, but the stand's sword discipline loosens (92% → 85%) and the lunge changes shape. Options: a weaker anchor, an anchor on everything but the feet, or no anchor with the stand-sword terms watched.
+3. **Dodge at a true 1.8 m.** v34/v35's dodger stays in counter range but gets hit about twice as often as v33's (no delay: 65% vs 30% against the v33 lunge). Training numbers hide this because exchanges start at drifted gaps (~2.0–2.2 m). Related: what a real dodge is (reference: chain_eval_v33 bout 1, first exchange, a hips-first backstep).
+
+## v35 — anti-shuffle (2026-12-08, from 174000, v34 warm start, +6000 epochs)
+
+- User: "planted should only count if it's not moving". The stand's en-garde `planted` term (weight 0.20) used to pay for ground contact alone, so a foot scooting along the floor kept full credit while a real step lost it. Now each foot's credit = contact (> 50 N) × exp(-(slip / 0.1 m/s)²), slip = fastest horizontal speed of that foot's ankle/toe bodies touching the ground (> 25 N) (`planted_slip_v=0.1`). Applies wherever the stand reward does (lead-ins, S segments, post-lunge recovery, held dodger).
+- Dodge: per-step cost 0.2 × mean over feet of clamp(slip / 0.3 m/s, 0, 1) (`dodge_slip_w=0.2`); about 2 per exchange of continuous scooting vs +5 survive / -20 hit.
+- Everything else as v34 (riposte rule, survive 5 + counter 15); delay curriculum starts at v34's final 2.7.
+- New W&B: `form/stand_foot_slip`, `form/dodge_foot_slip`, `form/advance_foot_slip`, `form/retreat_foot_slip` (mean m/s of ground-touching foot bodies).
+
+Calibration on v34 (`probes/slip_calib.py`, 512 envs × 600 steps; slip only on frames where the foot touches the ground):
+
+| Drill | Contact | Slip p50 | Slip p75 | > 0.1 m/s | > 0.3 m/s | Planted, old | Planted, sv 0.05 / 0.1 / 0.2 | Dodge slip cost (w = 1) |
+|---|---|---|---|---|---|---|---|---|
+| stand | 91% | 0.026 | 0.089 | 23% | 12% | 0.91 | 0.52 / 0.64 / 0.73 | 0.22 |
+| dodge | 81% | 0.112 | 0.327 | 53% | 26% | 0.81 | 0.19 / 0.32 / 0.46 | 0.39 |
+| advance | 79% | 0.110 | 0.461 | 53% | 30% | 0.79 | 0.18 / 0.31 / 0.44 | 0.39 |
+| retreat | 88% | 0.087 | 0.343 | 46% | 26% | 0.88 | 0.26 / 0.41 / 0.54 | 0.40 |
+
+- A planted foot moves ~0.01–0.03 m/s, so sv = 0.1 keeps ~93% credit for it and ~37% for a 0.1 m/s scoot. Under v34's behaviour the stand's planted term falls 0.91 → 0.64 (−0.05 reward per step).
+- Touchdown/push-off frames also register as slip (p95 1–2 m/s), so a real step costs ~1–2 frames; scooting costs continuously.
+
+### v35 results (2026-12-08, run j99rufco, 174000 → 180000; W&B first vs last 10%)
+
+| | v35 start | v35 end | v34 end |
+|---|---|---|---|
+| Stand foot slip (m/s, all frames) | 0.237 | 0.242 | – |
+| Dodge foot slip | 0.433 | 0.520 | – |
+| Advance / retreat foot slip | 0.377 / 0.557 | 0.376 / 0.610 | – |
+| Stand reward | 0.761 | 0.751 | 0.842 |
+| Dodge reward (dense) | 0.068 | 0.118 | 0.198 |
+| Stand KL to v24 | 0.075 | 0.078 | 0.074 |
+| Dodger delay (curriculum, lunge hits held ~40%) | 1.70 | 1.19 | 2.68 |
+| Learner riposte touches | 53% | 38% | 34% |
+| Riposte touches per survived dodge | 39% | 23% | 21% |
+| Gap drift per footwork segment | +0.15 | +0.18 | +0.14 |
+| Falls in stand | 0.3% | 1.1% | 0.6% |
+
+- **The anti-shuffle didn't work.** The terms were live (the stand reward dropped 0.86 → 0.76 on the first epochs, about twice the calibrated cost), but in 6000 epochs the policy never got it back: stand slip flat, dodge slip up 20%.
+- Likely reason for stand: the KL anchor (weight 1.0) holds the stand to v24's, and v24 itself shuffles (32% slip in the foot probe). KL stayed at 0.075–0.078 throughout, so the stand barely moved. Not yet tested.
+- Dodge: the slip cost (~0.08 per step) was outweighed; the dodge got better at surviving (delay 2.7 → 1.2 at 40% lunge hits) while sliding more.
+- Drift and stand falls slightly worse.
+- Clip: `output/renderings/drills/chain_eval_v35.mp4` (delay 1.2 = v35's final, riposte rule on; bout list in `probes/logs/chain_eval_v35.log`).
+- User (watching the clip): v35 looks really good for lunging. v35 changed no lunge term (only stand's planted term, which also covers post-lunge recovery, and the dodge slip cost).
+
+### v35 no-anchor test (2026-12-08, from v35 @ 180000, +2000 epochs, `EXP_TAG=_noanchor ANCHOR_W=0 DODGE_DELAY=1.2`)
+
+- Question: is the stand KL anchor (to v24's stand, which also shuffles) what kept the slip-aware planted term from reducing stand slip in v35? Same recipe as v35 with `stand_anchor_w=0`. Watch `form/stand_foot_slip` and the stand reward. `anchor/stand_kl` is not logged when the weight is 0 (the loss returns early).
+
+### Lunge size probe (2026-12-08, `probes/lunge_size.py`)
+
+User: v35's lunges look bigger and more forceful, some too big (one fencer jumped forward and fell, chain_eval_v35 bout 1). Single exchanges at 1.8 m ±0.15, ~4580 lunges per row; target = a fencer fed STAND or the v34 dodger (delay 0). p50 (p90); window = exchange start to 30 steps after the lunge ends. Airborne = neither foot touching the ground.
+
+| Lunger | Target | Hits | Root travel | Front-toe travel | Peak forward speed | Toe lift | Any airborne | Airborne ≥ 3 steps | Fell |
+|---|---|---|---|---|---|---|---|---|---|
+| v33 | stand | 99.8% | 0.34 (0.47) m | 0.50 (0.62) m | 1.10 (1.37) m/s | 0.28 (0.32) m | 0.2% | 0% | 0% |
+| v34 | stand | 99.5% | 0.29 (0.36) | 0.49 (0.57) | 1.00 (1.20) | 0.26 (0.29) | 0.7% | 0% | 0% |
+| v35 | stand | 100% | 0.36 (0.42) | 0.56 (0.65) | 1.18 (1.37) | 0.31 (0.35) | 1.2% | 0% | 0% |
+| v33 | v34 dodger | 64.0% | 0.45 (0.53) | 0.63 (0.76) | 1.14 (1.40) | 0.31 (0.35) | 2.0% | 0% | 0% |
+| v34 | v34 dodger | 53.6% | 0.29 (0.44) | 0.53 (0.61) | 0.88 (1.29) | 0.29 (0.31) | 0.7% | 0% | 0% |
+| v35 | v34 dodger | 67.0% | 0.37 (0.50) | 0.63 (0.72) | 1.09 (1.41) | 0.37 (0.42) | 4.2% | 0% | 0% |
+
+- User is right: v35's lunge is bigger and faster than v34's (root +7–8 cm, front toe +7–10 cm, peak speed +18–24%, toe lift +5–8 cm) and hits the same dodger more (67% vs 54%). v34's lunge had shrunk relative to v33; v35 restored it and lifts the front foot higher.
+- Jumps: both feet leave the ground in 1–4% of v35 lunges (v34 0.7%), always briefly (never ≥ 3 steps / 0.1 s). No falls in ~9000 single-exchange lunges, so the jump-and-fall in the clip is rare (or chain-specific); not measured in chains.
+
+### Code provenance (2026-12-08)
+
+- Nothing was committed between v26 and commit e288759, so v27–v35 launched from uncommitted code, and W&B recorded only commit 5f0aed3 with no diff.
+- e288759 reproduces v34, v35 and v35-noanchor (everything added later is off by default; v35-noanchor's code is exactly e288759) and very likely v32/v33 (not verified). The code for v27–v31 is not recoverable.
+- `train_fencing_drills.sh` now saves `git_commit_*.txt` and `git_diff_*.patch` into the run folder at launch and warns when there are uncommitted changes.
+
+### v35 no-anchor results (2026-12-08, run 8hqdopft, 180000 → 182000)
+
+| | v35 (anchor on), last 2000 epochs | No-anchor, first 25% | No-anchor, last 25% |
+|---|---|---|---|
+| Stand foot slip (m/s) | 0.235 | 0.226 | **0.205** |
+| Retreat / advance foot slip | 0.576 / 0.379 | 0.550 / 0.374 | 0.497 / 0.356 |
+| Dodge foot slip | 0.473 | 0.476 | 0.429 |
+| Gap drift per footwork segment | +0.17 | +0.16 | **+0.10** |
+| Stand reward | 0.76 | 0.80 | 0.80 |
+| Stand sword up (far) | 0.92 | 0.92 | 0.85 |
+| Dodger delay (lunge hits held ~40%) | 2.9 | 5.0 | **10.1** |
+| Riposte touches per survived dodge | 25% | 7% | 30% |
+| Falls (stand / exchange) | 0.7% / 0.4% | 0.4% / 0.2% | 0.8% / 0.5% |
+
+- With the anchor off, stand slip finally fell (−13% in 2000 epochs; flat for 6000 with it on), and retreat/dodge slip and gap drift fell too. So the anchor was blocking the anti-shuffle.
+- But the lunge changed shape (`probes/lunge_size.py`, `LS_POLS=v35,v35_noanchor`, ~9200 lunges each, v34 dodger as the fixed target):
+
+| Lunger | Target | Hits | Root travel | Front-toe travel | Peak speed | Toe lift | Both feet off the ground | Fell |
+|---|---|---|---|---|---|---|---|---|
+| v35 | stand | 99.9% | 0.36 (0.42) m | 0.56 (0.65) m | 1.18 (1.37) m/s | 0.31 (0.35) m | 0.8% | 0% |
+| no-anchor | stand | 99.9% | 0.38 (0.50) | 0.34 (0.43) | 1.05 (1.28) | 0.15 (0.23) | 3.0% | 0% |
+| v35 | v34 dodger | 66.3% | 0.37 (0.50) | 0.63 (0.72) | 1.09 (1.41) | 0.37 (0.42) | 4.7% | 0% |
+| no-anchor | v34 dodger | **99.9%** | 0.51 (0.71) | 0.43 (0.56) | 1.26 (1.52) | 0.18 (0.28) | **22.3%** | 0% |
+
+  - The front foot steps ~20 cm shorter and lifts half as high, while the hips travel further and faster and both feet leave the ground in 22% of lunges against the dodger: more of a hop/glide than a lunge. It hits the v34 dodger every time.
+  - In training the dodger delay climbed to 10 steps to hold the lunge at 40%, so its own dodger also got much harder to hit (the two co-adapted).
+- Clip: `output/renderings/drills/chain_eval_fencing_drills_v35_noanchor.mp4` (delay 1.2 as the v35 clip; one fall in bout 3).
+
+## v34 — counter-hit (riposte) reward (2026-12-08, from 168000, v33 warm start, +6000 epochs)
+
+- User's retreat-budget idea: running away only pays if the dodger can still counter. In chains, a survived dodge is followed at once by the dodger's riposte (inserted into the chain, or the next segment already is that counter-lunge). No delayed dodger in ripostes; a dodged riposte doesn't trigger another.
+- A riposte that touches pays the riposting fencer `counter_hit_bonus=15` on top of the normal lunge reward. Survive bonus 20 → 5 (5 + 15 = the old 20 when the counter lands). Got-hit penalty unchanged (-20).
+- Everything else as v33, including the delay curriculum (starts at v33's final 4.9). `CHAIN_MAX_SEGS` 8 → 12 so inserted ripostes don't push template D's last segment off.
+- Caveat: rehearsal (single-drill) dodge episodes have no riposte, so they still pay surviving alone (now 5).
+- Env check (`probes/v34_check.py`, v33 policy, 512 envs × 600 steps): every survived non-riposte dodge was followed by the riposte unless the bout ended that step (0 other cases); 0 held dodgers in ripostes; 0 re-ripostes; bonus paid exactly on riposte touches (73/73). At the start (v33 policy) only ~9–10% of ripostes touch.
+- New W&B: `chain/riposte_hit_rate`, `chain/riposte_hits_per_dodge`, `chain/riposte_opp_hit_rate`, `chain/riposte_n`, `chain/survived_dodges`.
+
+### v34 results (2026-12-08, run gdq3xq9u, 168000 → 174000; W&B first vs last 10%)
+
+| | start | end | v33 end |
+|---|---|---|---|
+| Learner riposte touches | 17% | 34% | – |
+| Riposte touches per survived dodge | 9% | 21% | – |
+| Opponent (snapshot) riposte touches vs learner | 10% | 35% | – |
+| Dodger delay (curriculum, holds lunge hits at 40%) | 5.2 | 2.7 | 5.1 |
+| Gap drift per footwork segment | +0.13 | +0.14 | +0.12 |
+| Stand KL to v24 | 0.072 | 0.074 | 0.068 |
+| Falls (stand / exchange) | 0.4% / 0.3% | 0.6% / 0.6% | 1.2% / 0.4% |
+
+- The delay fell by about half while lunges still hit 40%, so the dodger survives with less head start. Drift unchanged. Training metrics only; no true-1.8 m cross-play or video yet.
+
+### v34 cross-play at a true 1.8 m (2026-12-08, `probes/crossplay.py` with `CROSS=v33,v34`)
+
+Single lunge-vs-dodge exchanges, en-garde lead-in, spawn 1.8 m ±0.15, ~3800 exchanges per cell. "In range" = gap at exchange end ≤ 2.3 m (lunge reach), i.e. the dodger could still counter.
+
+| Lunger vs dodger | Delay | Lunge hits | Dodger back (p50) | End gap (p50) | In range |
+|---|---|---|---|---|---|
+| v33 vs v33 | 0 | 30.2% | 0.91 m | 2.30 m | 50.5% |
+| v33 vs v34 | 0 | 64.8% | 0.53 m | 1.92 m | 100.0% |
+| v34 vs v33 | 0 | 34.7% | 0.89 m | 2.44 m | 28.0% |
+| v34 vs v34 | 0 | 54.2% | 0.52 m | 2.07 m | 98.9% |
+| v33 vs v33 | 2.7 | 56.0% | 0.84 m | 2.22 m | 74.6% |
+| v33 vs v34 | 2.7 | 77.5% | 0.51 m | 1.91 m | 100.0% |
+| v34 vs v33 | 2.7 | 59.5% | 0.82 m | 2.28 m | 51.7% |
+| v34 vs v34 | 2.7 | 74.1% | 0.49 m | 1.97 m | 99.6% |
+| v33 vs v33 | 4.9 | 76.8% | 0.76 m | 2.14 m | 91.3% |
+| v33 vs v34 | 4.9 | 89.4% | 0.47 m | 1.88 m | 100.0% |
+| v34 vs v33 | 4.9 | 75.2% | 0.74 m | 2.18 m | 69.3% |
+| v34 vs v34 | 4.9 | 88.0% | 0.46 m | 1.92 m | 99.9% |
+
+- The v34 dodger stopped running: it backs off ~0.5 m (v33 ~0.9 m) and always ends in counter range. But at a true 1.8 m it gets hit about twice as often (no delay: 65% vs 30% against the v33 lunge). It traded the escape for staying close, not for a better evasion.
+- In training the same delay (2.7) held lunge hits at 40%, versus 74% here. The difference is the gap drift (training exchanges start at ~2.0–2.2 m), so the 40% was measured at drifted gaps again.
+- The v34 lunge is about the same as v33's (+3–4 points vs the v33 dodger at 0 and 2.7 delay, -1.6 at 4.9).
+- Clip: `output/renderings/drills/chain_eval_v34.mp4` (delay 2.7, riposte rule on, segment label shows RIPOSTE; bout list in `probes/logs/chain_eval_v34.log`).
+
+### Foot shuffle probe (2026-12-08, `probes/foot_jitter.py`)
+
+User: the feet "vibrate and move", as if trying to slide but can't (shuffling). Advance/retreat look fine to them. Chains with the v34 recipe (600 envs × 900 steps, 30 Hz); env j uses v24 / v33 / v34 for both fencers. Per foot, both fencers. Slip = an ankle/toe body moving while that body touches the ground (> 25 N) at both ends of the step (heel/toe roll doesn't count). Micro-hop = air phase that never lifts ≥ 2 cm. Stand-exch = stand inside an exchange (post-lunge recovery, held dodger).
+
+| Policy | Drill | Foot speed | Slip share | Micro-hop share | Real steps/s | Micro-hops/s | Contact flicker/s | Reversals/s |
+|---|---|---|---|---|---|---|---|---|
+| v24 | advance | 0.87 m/s | 17% | 18% | 1.33 | 0.98 | 4.7 | 0.5 |
+| v33 | advance | 0.66 | 27% | 22% | 0.90 | 1.11 | 4.0 | 0.9 |
+| v34 | advance | 0.64 | 27% | 21% | 0.98 | 1.13 | 4.3 | 0.8 |
+| v24 | retreat | 1.00 | 23% | 12% | 1.39 | 0.82 | 4.6 | 0.8 |
+| v33 | retreat | 0.87 | 31% | 15% | 0.77 | 0.85 | 3.3 | 0.6 |
+| v34 | retreat | 0.72 | 33% | 19% | 0.69 | 0.88 | 3.2 | 0.3 |
+| v24 | stand | 0.28 | 32% | 25% | 0.44 | 0.57 | 1.9 | 0.4 |
+| v33 | stand | 0.27 | 37% | 22% | 0.42 | 0.50 | 1.7 | 0.3 |
+| v34 | stand | 0.26 | 37% | 23% | 0.53 | 0.55 | 2.0 | 0.4 |
+| v24 | lunge (upper) | 0.73 | 14% | 3% | 0.95 | 0.30 | 3.0 | 0.8 |
+| v33 | lunge (upper) | 0.74 | 14% | 2% | 0.97 | 0.25 | 2.7 | 0.7 |
+| v34 | lunge (upper) | 0.71 | 13% | 3% | 0.93 | 0.28 | 2.9 | 1.2 |
+| v24 | dodge | 0.42 | 32% | 9% | 0.70 | 0.53 | 2.6 | 0.5 |
+| v33 | dodge | 0.66 | 31% | 12% | 0.66 | 0.86 | 3.2 | 0.7 |
+| v34 | dodge | 0.51 | 30% | 10% | 1.07 | 0.61 | 3.6 | 0.7 |
+| v24 | stand-exch | 0.28 | 27% | 19% | 0.53 | 0.52 | 1.9 | 0.3 |
+| v33 | stand-exch | 0.18 | 38% | 16% | 0.29 | 0.38 | 1.2 | 0.3 |
+| v34 | stand-exch | 0.19 | 35% | 14% | 0.46 | 0.43 | 1.7 | 0.4 |
+
+(lunge_groin ≈ lunge_upper. Full log: `probes/logs/foot_jitter.log`.)
+
+- Shuffling is real and measurable. In stand, roughly 60% of foot motion is shuffle (37% slip + 23% micro-hops), and the feet still move 0.26 m/s while "standing". In dodges it's ~40%, in footwork ~45–50% (v33/v34), and in lunges only ~16%.
+- It's mostly scooting, not vibrating in place: back-and-forth reversals are low (0.3–0.9 per second); the foot slides or makes tiny hops in one direction.
+- It's old: v24 already had it in stand and dodge. Footwork got more slippy from v24 to v33 (advance slip 17% → 27%).
+- No term in any drill's reward cares about how the feet move, only root speed, stance, sword and facing.
+- v34's dodge takes more real steps than v33's (1.07 vs 0.66 per second) at the same slip share.
+- A first pass measured slip at the ankle–toe midpoint (heel/toe roll counted as slip) and inflated the shares to ~45–55%; superseded by the table above.
+
+## v33 — delayed dodger curriculum (2026-11-24, run 8dmsaidw, from 162000, v32 warm start)
+
+- In every lunge-vs-dodge exchange (chains and rehearsal) the dodger holds en garde (stand drill/reward) for d steps, then dodges; d per exchange = stochastic rounding of `dodge_delay`.
+- Probe on v32 (hit rate vs delay): 0 → 11%, 3 → 21%, 6 → 43%, 9 → 66%, 12 → 75%, 15 → 80%. So d starts at 6 and moves 0.05 per epoch toward a 40% first-exchange hit rate (lunge hitting more → earlier dodge), bounds [0, 15]; logged as `curriculum/dodge_delay`.
+- Env check: 0 violations (no dodge before the hold ends, held fencers always on stand, released exactly at the hold) in chains and rehearsal. No retreat budget (shelved).
+
+### v33 results (2026-11-25, 162000 → 168000)
+
+- Curriculum held the first-exchange lunge hit rate at 40% throughout; the dodger delay settled at ~4.9 steps (from 6). Stand stayed anchored (KL 0.07); falls in stand 1.0–1.6%.
+- **Cross-play at a true 1.8 m** (single lunge-vs-dodge exchanges, en-garde lead-in, no spawn jitter, ~1620 exchanges per pairing; `crossplay.py`). Lunge hit rate:
+
+| Lunger vs dodger | No delay | 4.9-step delay |
+|---|---|---|
+| v32 vs v32 | 2.0% | 70.1% |
+| v32 vs v33 | 4.3% | 64.1% |
+| v33 vs v32 | 10.3% | 94.4% |
+| v33 vs v33 | 14.2% | 88.1% |
+
+  - Same dodger, different lunge: v33's lunge hits +8–10 points with no delay and +24 with the delay. The lunge improved.
+  - Same lunge, different dodger: v33's dodger concedes ~6 points fewer with the delay, 2–4 more without it. It adapted to the delayed start only.
+  - Neither is a real dodge: with no delay the dodger runs back ~0.9 m over the exchange; with the 4.9-step delay at a true 1.8 m it has almost no chance (the lunge lands ~10 steps after it starts).
+- **Gap drift:** in chains the gap drifts from the 1.8 m spawn to ~1.95–2.2 m during the en-garde stand before an exchange. In the v33 chain probe, hits started at 1.80 m and misses at 2.19 m (the lunge reaches ~1.7 m), so many misses are out of range, the dodger is paid the survive bonus anyway, and the delay curriculum was tuned against those drifted gaps.
+- Dodge sharpness (chain probe, delay 4.9): peak backward speed ~0.6 m/s for both v32 and v33, head lean ~0–2 cm. No sharper dodge.
+
+### Who drifts (probe, 2026-12-07)
+Chain mode only (`chain_single_p=0`), true 1.8 m spawn, 256 envs × 1500 steps. Probe: `whodrifts.py` (scratchpad).
+"Backs" means moving away from the opponent along the line between the fencers.
+- **The lead-in stand (first stand of a bout) doesn't drift.** v33: gap 1.84 → 1.83 m. v32: the same.
+- **Stands between exchanges carry on the previous segment's motion, whatever comes next.**
+  - After a lunge/dodge exchange, the dodger keeps backing off (+0.31 to +0.46 m) and the ex-lunger keeps moving forward (−0.17 to −0.27 m).
+  - The next segment (AR/DL/LD/LL/RA) doesn't change this.
+  - So there is no sign of the stand anticipating its next role. Movement only looked tied to the upcoming role because templates alternate LD and DL.
+- **Gap change per segment (v33, mean):**
+
+  | Segment | Gap change |
+  |---|---|
+  | advance/retreat footwork | +0.14 m (the retreater outpaces the advancer) |
+  | lunge/dodge exchange | +0.07 m |
+  | stand | +0.05 m (≈0 for lead-ins, ≈+0.1 between exchanges) |
+
+- **Conclusion:** drift builds up a little in every segment type, and nothing pulls the fencers back together. Nothing rewards closing distance.
+- **v32 vs v33:** v32 shows the same pattern with a smaller stand carry-over, but mid-stand gaps already start at about 2.2 m.
+
+### Lunge reach (probe, 2026-12-07): correction
+- **Setup:** v33 lunge against a fencer fed the STAND drill (it doesn't dodge). Spawn gaps 1.4–2.6 m, ~6000 lunges. Probe: `reach.py` (scratchpad).
+
+  | Gap at lunge start | Hit rate |
+  |---|---|
+  | 1.5–2.2 m | 99–100% |
+  | 2.2–2.3 m | 90% |
+  | 2.3–2.4 m | 48% |
+  | 2.4 m and up | ≈0% |
+
+- **The lunge reaches about 2.3 m root-to-root, not ~1.7 m** as stated in the v33 results above. That 1.7 m figure was wrong.
+- So the drifted exchange gaps (2.0–2.2 m) were still within reach of a fencer who just stands. Lunges at those gaps missed because the dodger backed off, not because they started out of range.
+- Drift still helps the dodger, since it shrinks the spare reach it has to escape (0.5 m at 1.8 m vs ~0.1 m at 2.2 m). But "many misses were out of range regardless" was wrong.
+- **Fall check** (`reach2.py`, ~6500 lunges): the ~2.3 m reach is not a fall forward.
+  - **No falls:** 0% at every gap. Over the lunge and the next 30 steps, the head never drops below ~1.14 m (it's 1.47 m standing).
+  - **Long hits are real lunges:** at 2.2–2.4 m the head drops ~0.28 m (bent front knee), the root travels 0.35–0.43 m by the hit, and the front foot has landed before most hits (42–94%).
+  - **Short hits are just an arm extension:** at ≤1.9 m the hit lands with no root travel.
+  - **Caveat:** hits count within `hit_dist=0.15` m of a target body, which may add up to ~0.15 m to the measured reach.
+
+### Reference dodge: chain_eval_v33, bout 1, first exchange (orange dodges), measured 2026-12-07
+Replayed with the recorder's exact args (`trace_bout1b.py`, scratchpad). Frames match the original through this exchange; the later DL exchange diverges slightly.
+- **Timeline:** the lunge starts at step 39 and the dodger is released at step 42.
+- **Hips first (corrected):** steps 43–47, the hips pull back ~9 cm while the head stays put and drops ~5 cm. The torso tips forward; this is not an upper-body lean-back. (First written as "head leans back 10 cm": sign error.)
+- **Crossover step back:** the front (right) foot steps back 0.47 m and ends behind the back foot (steps 47–52). Then the back foot steps back 0.65 m (steps 55–60), restoring the stance.
+- **Fast:** peak backward speed 1.2–1.4 m/s. Typical v33 dodge p50 is 0.74 m/s (delay 4.9).
+- **Distance:** 0.50 m back during the exchange; the gap goes 1.89 → 2.15 m and is still in counter range (~2.3 m). It then keeps going in the following stand (+0.36 m, total 0.86 m) to a 2.46 m gap, out of counter range.
+- **Lunger:** a short lunge, root forward only 0.26 m, no touch.
+
+### How often v33 dodges like the reference (probe `dodgefreq.py`, 2026-12-07)
+Chains, 1.8 m spawn, ~4400 dodge exchanges per setting.
+- **Reference-like** means: survived, crossover step, peak speed ≥ 1.0 m/s, 0.30–0.65 m back during the exchange.
+  - 20% of dodges at delay 4.9, 16% at no delay. 93–95% of them are hips-first, so this is a common v33 dodge, not a one-off.
+- **Counter range** (gap ≤ 2.3 m):
+
+  | Dodges | When | Delay 4.9 | No delay |
+  |---|---|---|---|
+  | Survived | at exchange end | 71% | 52% |
+  | Survived | 25 steps later | 50% | 35% |
+  | Reference-like | at exchange end | 74% | 56% |
+  | Reference-like | 25 steps later | 26% | 35% |
+
+  An immediate counter fits most good dodges; one after the stand mostly doesn't.
+- **Against shorter lunges, reference-like dodges are more common.** Lunger root travel 0.2–0.3 m: 37–42%; 0.4–0.6 m: 12–22%. This is confounded, because early touches cut the exchange (and the lunger's travel) short.
+- **Crossover (user, 2026-12-07):** a front-to-back crossover isn't wanted; it would undermine the footwork. The good clip was mostly a left/right crossover. Don't reward it and don't penalize it, and keep it out of the reference criteria.
+
+### Weaker-muscle lunger sweep (probe `weak_sweep.py`, 2026-12-07)
+- **Setup:** v33 lunger vs a fencer fed STAND; ~3000 lunges per strength, gaps 1.6–2.5 m.
+- **Strength b:** PD stiffness × b, damping × √b. The effort limit is effectively infinite (3.4e38), so stiffness is the real knob. Applied at runtime with `set_actor_dof_properties`; read back and confirmed.
+
+| b | hit 1.6–1.9 | 1.9–2.1 | 2.1–2.3 | 2.3–2.5 | peak fwd speed | steps to hit | fell in lunge |
+|---|---|---|---|---|---|---|---|
+| 1.0 | 99.9 | 99.7 | 95.1 | 23.9 | 1.23 m/s | 15 | 0% |
+| 0.9 | 100 | 99.7 | 96.7 | 30.8 | 1.24 | 16 | 0% |
+| 0.8 | 99.8 | 99.5 | 93.3 | 30.8 | 1.23 | 16 | 0% |
+| 0.7 | 100 | 98.7 | 84.1 | 24.1 | 1.16 | 16 | 0% |
+| 0.6 | 99.3 | 96.7 | 54.0 | 8.2 | 1.04 | 15 | 0% |
+| 0.5 | 84.2 | 89.4 | 34.7 | 0.8 | 0.98 | 15 | 0.4% |
+
+- **Reading:** above b = 0.7 nothing much changes. At 0.6–0.5 the reach shrinks (~2.3 → ~2.1 m) and peak speed drops ~20%, but timing (~15 steps to hit) stays the same. No stand falls at any b.
+
+### Weaker-muscle lunger vs the real v33 dodger (probe `weak_dodger.py`, 2026-12-07)
+- **Setup:** single exchanges, 1.8 m ± 0.15, delay 0, ~3000 per strength.
+
+| b | lunger touches | dodger back | dodger peak speed | gap at end (≤ 2.3 m) | lunger fell |
+|---|---|---|---|---|---|
+| 1.0 | 29.4% | 0.91 m | 1.51 m/s | 2.30 (50%) | 0% |
+| 0.8 | 27.8% | 0.90 | 1.50 | 2.28 (57%) | 0% |
+| 0.7 | 31.5% | 0.90 | 1.49 | 2.24 (71%) | 0% |
+| 0.6 | 38.1% | 0.90 | 1.50 | 2.18 (84%) | 0% |
+| 0.5 | 32.6% | 0.87 | 1.46 | 2.18 (85%) | 0.2% |
+| 0.4 | 22.4% | 0.81 | 1.30 | 2.12 (86%) | 13.3% |
+
+- **Reading:** the frozen v33 dodger runs back ~0.9 m whatever the lunge strength. Its dodge doesn't react to how strong the lunge is.
+- A weaker lunge doesn't lower the touch rate. At 0.6 it's higher; unexplained.
+- b = 0.4 makes the lunger fall 13% of the time, so the usable floor is ~0.5.
+- The clean effect of weakening is a shorter reach (~0.2 m), so a smaller retreat would be enough. That's the only lever a weak-lunger curriculum gives.
+- Single-exchange dodges here are the 0.9 m run-back; none is reference-like. Reference-like dodges show up in chains (`dodgefreq.py`).
+- **Clips:** `output/renderings/drills/weak_lunger_v33_b{100,70,50}.mp4`. Same seed; 4 bouts vs a standing fencer, then 4 vs the dodger.
+- **Probes and logs are now kept in `scripts/fencing/probes/`** (README there).
+
+## v32 — rehearsal + trained, KL-anchored stand + fixed 1.8 m (2026-11-23, run qjg0llt6, 156000 → 162000, v30 warm start)
+
+- 30% of episodes are single isolated drills (`chain_single_p`; ~20% of experience, they are shorter); stand trained again with a KL anchor to v24's stand on stand samples (`stand_anchor_checkpoint`, `stand_anchor_w=1.0`, in `amp_self_play_agent._stand_anchor_loss`); exchange distance fixed at 1.8 m ±0.15.
+- **Stand held:** KL to v24 0.74 → 0.07, stand reward 0.86 (= v31), falls in stand 0.5%. Advance/retreat/dodge rewards up.
+- **Lunge collapsed against the dodger:** first-exchange hit rate 54% → 10%. Probe (fixed 1.8 m, ~2000 exchanges): the dodger backs off 0.33 m median (0.42 m on misses; v31 0.19 m), sideways only ~0.1 m, gap opens 1.99 → 2.22 m; hit rate 11% vs v31 31%. User: chain eval decent, but the dodge is a back-shuffle; wants a sharp backward step or upper-body evasion (not a sidestep).
+- Side findings: exchanges start at ~2.0 m although bouts spawn at 1.8 m (gap drifts in the lead-in stand). Retreat-gait probe: retreat is only slightly less even than advance (speed CV 0.21 vs 0.15, no stalls), so the "choppy" look is not in speed/cadence/bob.
+
 ## v31 — every bout is a chain of paired drills (templates + random chains); v30 warm-start
 
 **v30 result:** the curriculum settled at 1.68 m with a 50% exchange-1 hit rate; front-foot landing ~step 24;
@@ -52,6 +365,11 @@ so after ~20 steps sideways it sprints in and orbits at ~0.6 m for full reward; 
   counter-lunge). Watch `chain/end_fall_S_frac`.
 
 - **Warm-start:** v30 @ 156000. Launch: `bash scripts/fencing/train_fencing_drills.sh C 6000` (tmux `fencing_v31`, GPU 1).
+
+### v31 follow-up probes (2026-11-18)
+
+- **Fixed-distance sweep** (v31 low-level, deterministic, frozen v24 stand, ±0.15 m jitter, ~2000 first exchanges each): first-exchange lunge hit rate 67% @ 1.6 m, 32% @ 1.8 m, 17% @ 2.0 m, 14% @ 2.2 m; no falls. The v31 lunge reaches ~1.7 m. **Decision for v32: fixed distance 1.8 m (±0.15), no distance curriculum.**
+- **Touches during stand segments** in the chain recording are not a bug and earn no reward (the im_hit penalty is only in the dodge reward): 70–90% come from the ex-lunger, median 6–7 steps into the stand. Its arm stays extended and its blade rests on the opponent (same cause as the post-lunge recovery finding: split parks at ~0.53 m, hand stays ~0.7 m forward of the pelvis for 15–20 steps, back to guard only at ~40 steps).
 
 ## v30 — lunge ends when the front foot lands; exchange-distance curriculum; faster footwork; v24 seed 1 warm-start
 
@@ -724,7 +1042,7 @@ saga; dodge "safety", since the opponent's fast lunges also tunneled) is confoun
 re-evaluated with `hit_swept=True`. The env-reset-bug fix, passivity fixes, and footwork/spawn-
 randomization work are orthogonal and stand.
 
-## v13 — current: pure dodge via gated SLIP (not parry); v11 warm-start; 3000-epoch test
+## v13 — pure dodge via gated SLIP (not parry); v11 warm-start; 3000-epoch test
 
 **Motivation:** v12's parry reward made the dodge reach its blade forward (see v12 outcome). Replace
 it with a signal that rewards moving the BODY off-line, never the blade forward.
@@ -1135,321 +1453,3 @@ Phase A (drills 0–4 vs frozen opponent) → Phase B (+dodge vs lunging opponen
 
 **Outcome:** locomotion drills worked; lunge "just walked forward" (old reward
 rewarded body velocity toward opponent).
-
-### v31 follow-up probes (2026-11-18)
-
-- **Fixed-distance sweep** (v31 low-level, deterministic, frozen v24 stand, ±0.15 m jitter, ~2000 first exchanges each): first-exchange lunge hit rate 67% @ 1.6 m, 32% @ 1.8 m, 17% @ 2.0 m, 14% @ 2.2 m; no falls. The v31 lunge reaches ~1.7 m. **Decision for v32: fixed distance 1.8 m (±0.15), no distance curriculum.**
-- **Touches during stand segments** in the chain recording are not a bug and earn no reward (the im_hit penalty is only in the dodge reward): 70–90% come from the ex-lunger, median 6–7 steps into the stand. Its arm stays extended and its blade rests on the opponent (same cause as the post-lunge recovery finding: split parks at ~0.53 m, hand stays ~0.7 m forward of the pelvis for 15–20 steps, back to guard only at ~40 steps).
-
-## v32 — rehearsal + trained, KL-anchored stand + fixed 1.8 m (2026-11-23, run qjg0llt6, 156000 → 162000, v30 warm start)
-
-- 30% of episodes are single isolated drills (`chain_single_p`; ~20% of experience, they are shorter); stand trained again with a KL anchor to v24's stand on stand samples (`stand_anchor_checkpoint`, `stand_anchor_w=1.0`, in `amp_self_play_agent._stand_anchor_loss`); exchange distance fixed at 1.8 m ±0.15.
-- **Stand held:** KL to v24 0.74 → 0.07, stand reward 0.86 (= v31), falls in stand 0.5%. Advance/retreat/dodge rewards up.
-- **Lunge collapsed against the dodger:** first-exchange hit rate 54% → 10%. Probe (fixed 1.8 m, ~2000 exchanges): the dodger backs off 0.33 m median (0.42 m on misses; v31 0.19 m), sideways only ~0.1 m, gap opens 1.99 → 2.22 m; hit rate 11% vs v31 31%. User: chain eval decent, but the dodge is a back-shuffle; wants a sharp backward step or upper-body evasion (not a sidestep).
-- Side findings: exchanges start at ~2.0 m although bouts spawn at 1.8 m (gap drifts in the lead-in stand). Retreat-gait probe: retreat is only slightly less even than advance (speed CV 0.21 vs 0.15, no stalls), so the "choppy" look is not in speed/cadence/bob.
-
-## v33 — delayed dodger curriculum (2026-11-24, run 8dmsaidw, from 162000, v32 warm start)
-
-- In every lunge-vs-dodge exchange (chains and rehearsal) the dodger holds en garde (stand drill/reward) for d steps, then dodges; d per exchange = stochastic rounding of `dodge_delay`.
-- Probe on v32 (hit rate vs delay): 0 → 11%, 3 → 21%, 6 → 43%, 9 → 66%, 12 → 75%, 15 → 80%. So d starts at 6 and moves 0.05 per epoch toward a 40% first-exchange hit rate (lunge hitting more → earlier dodge), bounds [0, 15]; logged as `curriculum/dodge_delay`.
-- Env check: 0 violations (no dodge before the hold ends, held fencers always on stand, released exactly at the hold) in chains and rehearsal. No retreat budget (shelved).
-
-### v33 results (2026-11-25, 162000 → 168000)
-
-- Curriculum held the first-exchange lunge hit rate at 40% throughout; the dodger delay settled at ~4.9 steps (from 6). Stand stayed anchored (KL 0.07); falls in stand 1.0–1.6%.
-- **Cross-play at a true 1.8 m** (single lunge-vs-dodge exchanges, en-garde lead-in, no spawn jitter, ~1620 exchanges per pairing; `crossplay.py`). Lunge hit rate:
-
-| Lunger vs dodger | No delay | 4.9-step delay |
-|---|---|---|
-| v32 vs v32 | 2.0% | 70.1% |
-| v32 vs v33 | 4.3% | 64.1% |
-| v33 vs v32 | 10.3% | 94.4% |
-| v33 vs v33 | 14.2% | 88.1% |
-
-  - Same dodger, different lunge: v33's lunge hits +8–10 points with no delay and +24 with the delay. The lunge improved.
-  - Same lunge, different dodger: v33's dodger concedes ~6 points fewer with the delay, 2–4 more without it. It adapted to the delayed start only.
-  - Neither is a real dodge: with no delay the dodger runs back ~0.9 m over the exchange; with the 4.9-step delay at a true 1.8 m it has almost no chance (the lunge lands ~10 steps after it starts).
-- **Gap drift:** in chains the gap drifts from the 1.8 m spawn to ~1.95–2.2 m during the en-garde stand before an exchange. In the v33 chain probe, hits started at 1.80 m and misses at 2.19 m (the lunge reaches ~1.7 m), so many misses are out of range, the dodger is paid the survive bonus anyway, and the delay curriculum was tuned against those drifted gaps.
-- Dodge sharpness (chain probe, delay 4.9): peak backward speed ~0.6 m/s for both v32 and v33, head lean ~0–2 cm. No sharper dodge.
-
-### Who drifts (probe, 2026-12-07)
-Chain mode only (`chain_single_p=0`), true 1.8 m spawn, 256 envs × 1500 steps. Probe: `whodrifts.py` (scratchpad).
-"Backs" means moving away from the opponent along the line between the fencers.
-- **The lead-in stand (first stand of a bout) doesn't drift.** v33: gap 1.84 → 1.83 m. v32: the same.
-- **Stands between exchanges carry on the previous segment's motion, whatever comes next.**
-  - After a lunge/dodge exchange, the dodger keeps backing off (+0.31 to +0.46 m) and the ex-lunger keeps moving forward (−0.17 to −0.27 m).
-  - The next segment (AR/DL/LD/LL/RA) doesn't change this.
-  - So there is no sign of the stand anticipating its next role. Movement only looked tied to the upcoming role because templates alternate LD and DL.
-- **Gap change per segment (v33, mean):**
-
-  | Segment | Gap change |
-  |---|---|
-  | advance/retreat footwork | +0.14 m (the retreater outpaces the advancer) |
-  | lunge/dodge exchange | +0.07 m |
-  | stand | +0.05 m (≈0 for lead-ins, ≈+0.1 between exchanges) |
-
-- **Conclusion:** drift builds up a little in every segment type, and nothing pulls the fencers back together. Nothing rewards closing distance.
-- **v32 vs v33:** v32 shows the same pattern with a smaller stand carry-over, but mid-stand gaps already start at about 2.2 m.
-
-### Lunge reach (probe, 2026-12-07): correction
-- **Setup:** v33 lunge against a fencer fed the STAND drill (it doesn't dodge). Spawn gaps 1.4–2.6 m, ~6000 lunges. Probe: `reach.py` (scratchpad).
-
-  | Gap at lunge start | Hit rate |
-  |---|---|
-  | 1.5–2.2 m | 99–100% |
-  | 2.2–2.3 m | 90% |
-  | 2.3–2.4 m | 48% |
-  | 2.4 m and up | ≈0% |
-
-- **The lunge reaches about 2.3 m root-to-root, not ~1.7 m** as stated in the v33 results above. That 1.7 m figure was wrong.
-- So the drifted exchange gaps (2.0–2.2 m) were still within reach of a fencer who just stands. Lunges at those gaps missed because the dodger backed off, not because they started out of range.
-- Drift still helps the dodger, since it shrinks the spare reach it has to escape (0.5 m at 1.8 m vs ~0.1 m at 2.2 m). But "many misses were out of range regardless" was wrong.
-- **Fall check** (`reach2.py`, ~6500 lunges): the ~2.3 m reach is not a fall forward.
-  - **No falls:** 0% at every gap. Over the lunge and the next 30 steps, the head never drops below ~1.14 m (it's 1.47 m standing).
-  - **Long hits are real lunges:** at 2.2–2.4 m the head drops ~0.28 m (bent front knee), the root travels 0.35–0.43 m by the hit, and the front foot has landed before most hits (42–94%).
-  - **Short hits are just an arm extension:** at ≤1.9 m the hit lands with no root travel.
-  - **Caveat:** hits count within `hit_dist=0.15` m of a target body, which may add up to ~0.15 m to the measured reach.
-
-### Reference dodge: chain_eval_v33, bout 1, first exchange (orange dodges), measured 2026-12-07
-Replayed with the recorder's exact args (`trace_bout1b.py`, scratchpad). Frames match the original through this exchange; the later DL exchange diverges slightly.
-- **Timeline:** the lunge starts at step 39 and the dodger is released at step 42.
-- **Hips first (corrected):** steps 43–47, the hips pull back ~9 cm while the head stays put and drops ~5 cm. The torso tips forward; this is not an upper-body lean-back. (First written as "head leans back 10 cm": sign error.)
-- **Crossover step back:** the front (right) foot steps back 0.47 m and ends behind the back foot (steps 47–52). Then the back foot steps back 0.65 m (steps 55–60), restoring the stance.
-- **Fast:** peak backward speed 1.2–1.4 m/s. Typical v33 dodge p50 is 0.74 m/s (delay 4.9).
-- **Distance:** 0.50 m back during the exchange; the gap goes 1.89 → 2.15 m and is still in counter range (~2.3 m). It then keeps going in the following stand (+0.36 m, total 0.86 m) to a 2.46 m gap, out of counter range.
-- **Lunger:** a short lunge, root forward only 0.26 m, no touch.
-
-### How often v33 dodges like the reference (probe `dodgefreq.py`, 2026-12-07)
-Chains, 1.8 m spawn, ~4400 dodge exchanges per setting.
-- **Reference-like** means: survived, crossover step, peak speed ≥ 1.0 m/s, 0.30–0.65 m back during the exchange.
-  - 20% of dodges at delay 4.9, 16% at no delay. 93–95% of them are hips-first, so this is a common v33 dodge, not a one-off.
-- **Counter range** (gap ≤ 2.3 m):
-
-  | Dodges | When | Delay 4.9 | No delay |
-  |---|---|---|---|
-  | Survived | at exchange end | 71% | 52% |
-  | Survived | 25 steps later | 50% | 35% |
-  | Reference-like | at exchange end | 74% | 56% |
-  | Reference-like | 25 steps later | 26% | 35% |
-
-  An immediate counter fits most good dodges; one after the stand mostly doesn't.
-- **Against shorter lunges, reference-like dodges are more common.** Lunger root travel 0.2–0.3 m: 37–42%; 0.4–0.6 m: 12–22%. This is confounded, because early touches cut the exchange (and the lunger's travel) short.
-- **Crossover (user, 2026-12-07):** a front-to-back crossover isn't wanted; it would undermine the footwork. The good clip was mostly a left/right crossover. Don't reward it and don't penalize it, and keep it out of the reference criteria.
-
-### Weaker-muscle lunger sweep (probe `weak_sweep.py`, 2026-12-07)
-- **Setup:** v33 lunger vs a fencer fed STAND; ~3000 lunges per strength, gaps 1.6–2.5 m.
-- **Strength b:** PD stiffness × b, damping × √b. The effort limit is effectively infinite (3.4e38), so stiffness is the real knob. Applied at runtime with `set_actor_dof_properties`; read back and confirmed.
-
-| b | hit 1.6–1.9 | 1.9–2.1 | 2.1–2.3 | 2.3–2.5 | peak fwd speed | steps to hit | fell in lunge |
-|---|---|---|---|---|---|---|---|
-| 1.0 | 99.9 | 99.7 | 95.1 | 23.9 | 1.23 m/s | 15 | 0% |
-| 0.9 | 100 | 99.7 | 96.7 | 30.8 | 1.24 | 16 | 0% |
-| 0.8 | 99.8 | 99.5 | 93.3 | 30.8 | 1.23 | 16 | 0% |
-| 0.7 | 100 | 98.7 | 84.1 | 24.1 | 1.16 | 16 | 0% |
-| 0.6 | 99.3 | 96.7 | 54.0 | 8.2 | 1.04 | 15 | 0% |
-| 0.5 | 84.2 | 89.4 | 34.7 | 0.8 | 0.98 | 15 | 0.4% |
-
-- **Reading:** above b = 0.7 nothing much changes. At 0.6–0.5 the reach shrinks (~2.3 → ~2.1 m) and peak speed drops ~20%, but timing (~15 steps to hit) stays the same. No stand falls at any b.
-
-### Weaker-muscle lunger vs the real v33 dodger (probe `weak_dodger.py`, 2026-12-07)
-- **Setup:** single exchanges, 1.8 m ± 0.15, delay 0, ~3000 per strength.
-
-| b | lunger touches | dodger back | dodger peak speed | gap at end (≤ 2.3 m) | lunger fell |
-|---|---|---|---|---|---|
-| 1.0 | 29.4% | 0.91 m | 1.51 m/s | 2.30 (50%) | 0% |
-| 0.8 | 27.8% | 0.90 | 1.50 | 2.28 (57%) | 0% |
-| 0.7 | 31.5% | 0.90 | 1.49 | 2.24 (71%) | 0% |
-| 0.6 | 38.1% | 0.90 | 1.50 | 2.18 (84%) | 0% |
-| 0.5 | 32.6% | 0.87 | 1.46 | 2.18 (85%) | 0.2% |
-| 0.4 | 22.4% | 0.81 | 1.30 | 2.12 (86%) | 13.3% |
-
-- **Reading:** the frozen v33 dodger runs back ~0.9 m whatever the lunge strength. Its dodge doesn't react to how strong the lunge is.
-- A weaker lunge doesn't lower the touch rate. At 0.6 it's higher; unexplained.
-- b = 0.4 makes the lunger fall 13% of the time, so the usable floor is ~0.5.
-- The clean effect of weakening is a shorter reach (~0.2 m), so a smaller retreat would be enough. That's the only lever a weak-lunger curriculum gives.
-- Single-exchange dodges here are the 0.9 m run-back; none is reference-like. Reference-like dodges show up in chains (`dodgefreq.py`).
-- **Clips:** `output/renderings/drills/weak_lunger_v33_b{100,70,50}.mp4`. Same seed; 4 bouts vs a standing fencer, then 4 vs the dodger.
-- **Probes and logs are now kept in `scripts/fencing/probes/`** (README there).
-
-## v34 — counter-hit (riposte) reward (2026-12-08, from 168000, v33 warm start, +6000 epochs)
-
-- User's retreat-budget idea: running away only pays if the dodger can still counter. In chains, a survived dodge is followed at once by the dodger's riposte (inserted into the chain, or the next segment already is that counter-lunge). No delayed dodger in ripostes; a dodged riposte doesn't trigger another.
-- A riposte that touches pays the riposting fencer `counter_hit_bonus=15` on top of the normal lunge reward. Survive bonus 20 → 5 (5 + 15 = the old 20 when the counter lands). Got-hit penalty unchanged (-20).
-- Everything else as v33, including the delay curriculum (starts at v33's final 4.9). `CHAIN_MAX_SEGS` 8 → 12 so inserted ripostes don't push template D's last segment off.
-- Caveat: rehearsal (single-drill) dodge episodes have no riposte, so they still pay surviving alone (now 5).
-- Env check (`probes/v34_check.py`, v33 policy, 512 envs × 600 steps): every survived non-riposte dodge was followed by the riposte unless the bout ended that step (0 other cases); 0 held dodgers in ripostes; 0 re-ripostes; bonus paid exactly on riposte touches (73/73). At the start (v33 policy) only ~9–10% of ripostes touch.
-- New W&B: `chain/riposte_hit_rate`, `chain/riposte_hits_per_dodge`, `chain/riposte_opp_hit_rate`, `chain/riposte_n`, `chain/survived_dodges`.
-
-### v34 results (2026-12-08, run gdq3xq9u, 168000 → 174000; W&B first vs last 10%)
-
-| | start | end | v33 end |
-|---|---|---|---|
-| Learner riposte touches | 17% | 34% | – |
-| Riposte touches per survived dodge | 9% | 21% | – |
-| Opponent (snapshot) riposte touches vs learner | 10% | 35% | – |
-| Dodger delay (curriculum, holds lunge hits at 40%) | 5.2 | 2.7 | 5.1 |
-| Gap drift per footwork segment | +0.13 | +0.14 | +0.12 |
-| Stand KL to v24 | 0.072 | 0.074 | 0.068 |
-| Falls (stand / exchange) | 0.4% / 0.3% | 0.6% / 0.6% | 1.2% / 0.4% |
-
-- The delay fell by about half while lunges still hit 40%, so the dodger survives with less head start. Drift unchanged. Training metrics only; no true-1.8 m cross-play or video yet.
-
-### v34 cross-play at a true 1.8 m (2026-12-08, `probes/crossplay.py` with `CROSS=v33,v34`)
-
-Single lunge-vs-dodge exchanges, en-garde lead-in, spawn 1.8 m ±0.15, ~3800 exchanges per cell. "In range" = gap at exchange end ≤ 2.3 m (lunge reach), i.e. the dodger could still counter.
-
-| Lunger vs dodger | Delay | Lunge hits | Dodger back (p50) | End gap (p50) | In range |
-|---|---|---|---|---|---|
-| v33 vs v33 | 0 | 30.2% | 0.91 m | 2.30 m | 50.5% |
-| v33 vs v34 | 0 | 64.8% | 0.53 m | 1.92 m | 100.0% |
-| v34 vs v33 | 0 | 34.7% | 0.89 m | 2.44 m | 28.0% |
-| v34 vs v34 | 0 | 54.2% | 0.52 m | 2.07 m | 98.9% |
-| v33 vs v33 | 2.7 | 56.0% | 0.84 m | 2.22 m | 74.6% |
-| v33 vs v34 | 2.7 | 77.5% | 0.51 m | 1.91 m | 100.0% |
-| v34 vs v33 | 2.7 | 59.5% | 0.82 m | 2.28 m | 51.7% |
-| v34 vs v34 | 2.7 | 74.1% | 0.49 m | 1.97 m | 99.6% |
-| v33 vs v33 | 4.9 | 76.8% | 0.76 m | 2.14 m | 91.3% |
-| v33 vs v34 | 4.9 | 89.4% | 0.47 m | 1.88 m | 100.0% |
-| v34 vs v33 | 4.9 | 75.2% | 0.74 m | 2.18 m | 69.3% |
-| v34 vs v34 | 4.9 | 88.0% | 0.46 m | 1.92 m | 99.9% |
-
-- The v34 dodger stopped running: it backs off ~0.5 m (v33 ~0.9 m) and always ends in counter range. But at a true 1.8 m it gets hit about twice as often (no delay: 65% vs 30% against the v33 lunge). It traded the escape for staying close, not for a better evasion.
-- In training the same delay (2.7) held lunge hits at 40%, versus 74% here. The difference is the gap drift (training exchanges start at ~2.0–2.2 m), so the 40% was measured at drifted gaps again.
-- The v34 lunge is about the same as v33's (+3–4 points vs the v33 dodger at 0 and 2.7 delay, -1.6 at 4.9).
-- Clip: `output/renderings/drills/chain_eval_v34.mp4` (delay 2.7, riposte rule on, segment label shows RIPOSTE; bout list in `probes/logs/chain_eval_v34.log`).
-
-### Foot shuffle probe (2026-12-08, `probes/foot_jitter.py`)
-
-User: the feet "vibrate and move", as if trying to slide but can't (shuffling). Advance/retreat look fine to them. Chains with the v34 recipe (600 envs × 900 steps, 30 Hz); env j uses v24 / v33 / v34 for both fencers. Per foot, both fencers. Slip = an ankle/toe body moving while that body touches the ground (> 25 N) at both ends of the step (heel/toe roll doesn't count). Micro-hop = air phase that never lifts ≥ 2 cm. Stand-exch = stand inside an exchange (post-lunge recovery, held dodger).
-
-| Policy | Drill | Foot speed | Slip share | Micro-hop share | Real steps/s | Micro-hops/s | Contact flicker/s | Reversals/s |
-|---|---|---|---|---|---|---|---|---|
-| v24 | advance | 0.87 m/s | 17% | 18% | 1.33 | 0.98 | 4.7 | 0.5 |
-| v33 | advance | 0.66 | 27% | 22% | 0.90 | 1.11 | 4.0 | 0.9 |
-| v34 | advance | 0.64 | 27% | 21% | 0.98 | 1.13 | 4.3 | 0.8 |
-| v24 | retreat | 1.00 | 23% | 12% | 1.39 | 0.82 | 4.6 | 0.8 |
-| v33 | retreat | 0.87 | 31% | 15% | 0.77 | 0.85 | 3.3 | 0.6 |
-| v34 | retreat | 0.72 | 33% | 19% | 0.69 | 0.88 | 3.2 | 0.3 |
-| v24 | stand | 0.28 | 32% | 25% | 0.44 | 0.57 | 1.9 | 0.4 |
-| v33 | stand | 0.27 | 37% | 22% | 0.42 | 0.50 | 1.7 | 0.3 |
-| v34 | stand | 0.26 | 37% | 23% | 0.53 | 0.55 | 2.0 | 0.4 |
-| v24 | lunge (upper) | 0.73 | 14% | 3% | 0.95 | 0.30 | 3.0 | 0.8 |
-| v33 | lunge (upper) | 0.74 | 14% | 2% | 0.97 | 0.25 | 2.7 | 0.7 |
-| v34 | lunge (upper) | 0.71 | 13% | 3% | 0.93 | 0.28 | 2.9 | 1.2 |
-| v24 | dodge | 0.42 | 32% | 9% | 0.70 | 0.53 | 2.6 | 0.5 |
-| v33 | dodge | 0.66 | 31% | 12% | 0.66 | 0.86 | 3.2 | 0.7 |
-| v34 | dodge | 0.51 | 30% | 10% | 1.07 | 0.61 | 3.6 | 0.7 |
-| v24 | stand-exch | 0.28 | 27% | 19% | 0.53 | 0.52 | 1.9 | 0.3 |
-| v33 | stand-exch | 0.18 | 38% | 16% | 0.29 | 0.38 | 1.2 | 0.3 |
-| v34 | stand-exch | 0.19 | 35% | 14% | 0.46 | 0.43 | 1.7 | 0.4 |
-
-(lunge_groin ≈ lunge_upper. Full log: `probes/logs/foot_jitter.log`.)
-
-- Shuffling is real and measurable. In stand, roughly 60% of foot motion is shuffle (37% slip + 23% micro-hops), and the feet still move 0.26 m/s while "standing". In dodges it's ~40%, in footwork ~45–50% (v33/v34), and in lunges only ~16%.
-- It's mostly scooting, not vibrating in place: back-and-forth reversals are low (0.3–0.9 per second); the foot slides or makes tiny hops in one direction.
-- It's old: v24 already had it in stand and dodge. Footwork got more slippy from v24 to v33 (advance slip 17% → 27%).
-- No term in any drill's reward cares about how the feet move, only root speed, stance, sword and facing.
-- v34's dodge takes more real steps than v33's (1.07 vs 0.66 per second) at the same slip share.
-- A first pass measured slip at the ankle–toe midpoint (heel/toe roll counted as slip) and inflated the shares to ~45–55%; superseded by the table above.
-
-## v35 — anti-shuffle (2026-12-08, from 174000, v34 warm start, +6000 epochs)
-
-- User: "planted should only count if it's not moving". The stand's en-garde `planted` term (weight 0.20) used to pay for ground contact alone, so a foot scooting along the floor kept full credit while a real step lost it. Now each foot's credit = contact (> 50 N) × exp(-(slip / 0.1 m/s)²), slip = fastest horizontal speed of that foot's ankle/toe bodies touching the ground (> 25 N) (`planted_slip_v=0.1`). Applies wherever the stand reward does (lead-ins, S segments, post-lunge recovery, held dodger).
-- Dodge: per-step cost 0.2 × mean over feet of clamp(slip / 0.3 m/s, 0, 1) (`dodge_slip_w=0.2`); about 2 per exchange of continuous scooting vs +5 survive / -20 hit.
-- Everything else as v34 (riposte rule, survive 5 + counter 15); delay curriculum starts at v34's final 2.7.
-- New W&B: `form/stand_foot_slip`, `form/dodge_foot_slip`, `form/advance_foot_slip`, `form/retreat_foot_slip` (mean m/s of ground-touching foot bodies).
-
-Calibration on v34 (`probes/slip_calib.py`, 512 envs × 600 steps; slip only on frames where the foot touches the ground):
-
-| Drill | Contact | Slip p50 | Slip p75 | > 0.1 m/s | > 0.3 m/s | Planted, old | Planted, sv 0.05 / 0.1 / 0.2 | Dodge slip cost (w = 1) |
-|---|---|---|---|---|---|---|---|---|
-| stand | 91% | 0.026 | 0.089 | 23% | 12% | 0.91 | 0.52 / 0.64 / 0.73 | 0.22 |
-| dodge | 81% | 0.112 | 0.327 | 53% | 26% | 0.81 | 0.19 / 0.32 / 0.46 | 0.39 |
-| advance | 79% | 0.110 | 0.461 | 53% | 30% | 0.79 | 0.18 / 0.31 / 0.44 | 0.39 |
-| retreat | 88% | 0.087 | 0.343 | 46% | 26% | 0.88 | 0.26 / 0.41 / 0.54 | 0.40 |
-
-- A planted foot moves ~0.01–0.03 m/s, so sv = 0.1 keeps ~93% credit for it and ~37% for a 0.1 m/s scoot. Under v34's behaviour the stand's planted term falls 0.91 → 0.64 (−0.05 reward per step).
-- Touchdown/push-off frames also register as slip (p95 1–2 m/s), so a real step costs ~1–2 frames; scooting costs continuously.
-
-### v35 results (2026-12-08, run j99rufco, 174000 → 180000; W&B first vs last 10%)
-
-| | v35 start | v35 end | v34 end |
-|---|---|---|---|
-| Stand foot slip (m/s, all frames) | 0.237 | 0.242 | – |
-| Dodge foot slip | 0.433 | 0.520 | – |
-| Advance / retreat foot slip | 0.377 / 0.557 | 0.376 / 0.610 | – |
-| Stand reward | 0.761 | 0.751 | 0.842 |
-| Dodge reward (dense) | 0.068 | 0.118 | 0.198 |
-| Stand KL to v24 | 0.075 | 0.078 | 0.074 |
-| Dodger delay (curriculum, lunge hits held ~40%) | 1.70 | 1.19 | 2.68 |
-| Learner riposte touches | 53% | 38% | 34% |
-| Riposte touches per survived dodge | 39% | 23% | 21% |
-| Gap drift per footwork segment | +0.15 | +0.18 | +0.14 |
-| Falls in stand | 0.3% | 1.1% | 0.6% |
-
-- **The anti-shuffle didn't work.** The terms were live (the stand reward dropped 0.86 → 0.76 on the first epochs, about twice the calibrated cost), but in 6000 epochs the policy never got it back: stand slip flat, dodge slip up 20%.
-- Likely reason for stand: the KL anchor (weight 1.0) holds the stand to v24's, and v24 itself shuffles (32% slip in the foot probe). KL stayed at 0.075–0.078 throughout, so the stand barely moved. Not yet tested.
-- Dodge: the slip cost (~0.08 per step) was outweighed; the dodge got better at surviving (delay 2.7 → 1.2 at 40% lunge hits) while sliding more.
-- Drift and stand falls slightly worse.
-- Clip: `output/renderings/drills/chain_eval_v35.mp4` (delay 1.2 = v35's final, riposte rule on; bout list in `probes/logs/chain_eval_v35.log`).
-- User (watching the clip): v35 looks really good for lunging. v35 changed no lunge term (only stand's planted term, which also covers post-lunge recovery, and the dodge slip cost).
-
-### v35 no-anchor test (2026-12-08, from v35 @ 180000, +2000 epochs, `EXP_TAG=_noanchor ANCHOR_W=0 DODGE_DELAY=1.2`)
-
-- Question: is the stand KL anchor (to v24's stand, which also shuffles) what kept the slip-aware planted term from reducing stand slip in v35? Same recipe as v35 with `stand_anchor_w=0`. Watch `form/stand_foot_slip` and the stand reward. `anchor/stand_kl` is not logged when the weight is 0 (the loss returns early).
-
-### Lunge size probe (2026-12-08, `probes/lunge_size.py`)
-
-User: v35's lunges look bigger and more forceful, some too big (one fencer jumped forward and fell, chain_eval_v35 bout 1). Single exchanges at 1.8 m ±0.15, ~4580 lunges per row; target = a fencer fed STAND or the v34 dodger (delay 0). p50 (p90); window = exchange start to 30 steps after the lunge ends. Airborne = neither foot touching the ground.
-
-| Lunger | Target | Hits | Root travel | Front-toe travel | Peak forward speed | Toe lift | Any airborne | Airborne ≥ 3 steps | Fell |
-|---|---|---|---|---|---|---|---|---|---|
-| v33 | stand | 99.8% | 0.34 (0.47) m | 0.50 (0.62) m | 1.10 (1.37) m/s | 0.28 (0.32) m | 0.2% | 0% | 0% |
-| v34 | stand | 99.5% | 0.29 (0.36) | 0.49 (0.57) | 1.00 (1.20) | 0.26 (0.29) | 0.7% | 0% | 0% |
-| v35 | stand | 100% | 0.36 (0.42) | 0.56 (0.65) | 1.18 (1.37) | 0.31 (0.35) | 1.2% | 0% | 0% |
-| v33 | v34 dodger | 64.0% | 0.45 (0.53) | 0.63 (0.76) | 1.14 (1.40) | 0.31 (0.35) | 2.0% | 0% | 0% |
-| v34 | v34 dodger | 53.6% | 0.29 (0.44) | 0.53 (0.61) | 0.88 (1.29) | 0.29 (0.31) | 0.7% | 0% | 0% |
-| v35 | v34 dodger | 67.0% | 0.37 (0.50) | 0.63 (0.72) | 1.09 (1.41) | 0.37 (0.42) | 4.2% | 0% | 0% |
-
-- User is right: v35's lunge is bigger and faster than v34's (root +7–8 cm, front toe +7–10 cm, peak speed +18–24%, toe lift +5–8 cm) and hits the same dodger more (67% vs 54%). v34's lunge had shrunk relative to v33; v35 restored it and lifts the front foot higher.
-- Jumps: both feet leave the ground in 1–4% of v35 lunges (v34 0.7%), always briefly (never ≥ 3 steps / 0.1 s). No falls in ~9000 single-exchange lunges, so the jump-and-fall in the clip is rare (or chain-specific); not measured in chains.
-
-### Code provenance (2026-12-08)
-
-- Nothing was committed between v26 and commit e288759, so v27–v35 launched from uncommitted code, and W&B recorded only commit 5f0aed3 with no diff.
-- e288759 reproduces v34, v35 and v35-noanchor (everything added later is off by default; v35-noanchor's code is exactly e288759) and very likely v32/v33 (not verified). The code for v27–v31 is not recoverable.
-- `train_fencing_drills.sh` now saves `git_commit_*.txt` and `git_diff_*.patch` into the run folder at launch and warns when there are uncommitted changes.
-
-### v35 no-anchor results (2026-12-08, run 8hqdopft, 180000 → 182000)
-
-| | v35 (anchor on), last 2000 epochs | No-anchor, first 25% | No-anchor, last 25% |
-|---|---|---|---|
-| Stand foot slip (m/s) | 0.235 | 0.226 | **0.205** |
-| Retreat / advance foot slip | 0.576 / 0.379 | 0.550 / 0.374 | 0.497 / 0.356 |
-| Dodge foot slip | 0.473 | 0.476 | 0.429 |
-| Gap drift per footwork segment | +0.17 | +0.16 | **+0.10** |
-| Stand reward | 0.76 | 0.80 | 0.80 |
-| Stand sword up (far) | 0.92 | 0.92 | 0.85 |
-| Dodger delay (lunge hits held ~40%) | 2.9 | 5.0 | **10.1** |
-| Riposte touches per survived dodge | 25% | 7% | 30% |
-| Falls (stand / exchange) | 0.7% / 0.4% | 0.4% / 0.2% | 0.8% / 0.5% |
-
-- With the anchor off, stand slip finally fell (−13% in 2000 epochs; flat for 6000 with it on), and retreat/dodge slip and gap drift fell too. So the anchor was blocking the anti-shuffle.
-- But the lunge changed shape (`probes/lunge_size.py`, `LS_POLS=v35,v35_noanchor`, ~9200 lunges each, v34 dodger as the fixed target):
-
-| Lunger | Target | Hits | Root travel | Front-toe travel | Peak speed | Toe lift | Both feet off the ground | Fell |
-|---|---|---|---|---|---|---|---|---|
-| v35 | stand | 99.9% | 0.36 (0.42) m | 0.56 (0.65) m | 1.18 (1.37) m/s | 0.31 (0.35) m | 0.8% | 0% |
-| no-anchor | stand | 99.9% | 0.38 (0.50) | 0.34 (0.43) | 1.05 (1.28) | 0.15 (0.23) | 3.0% | 0% |
-| v35 | v34 dodger | 66.3% | 0.37 (0.50) | 0.63 (0.72) | 1.09 (1.41) | 0.37 (0.42) | 4.7% | 0% |
-| no-anchor | v34 dodger | **99.9%** | 0.51 (0.71) | 0.43 (0.56) | 1.26 (1.52) | 0.18 (0.28) | **22.3%** | 0% |
-
-  - The front foot steps ~20 cm shorter and lifts half as high, while the hips travel further and faster and both feet leave the ground in 22% of lunges against the dodger: more of a hop/glide than a lunge. It hits the v34 dodger every time.
-  - In training the dodger delay climbed to 10 steps to hold the lunge at 40%, so its own dodger also got much harder to hit (the two co-adapted).
-- Clip: `output/renderings/drills/chain_eval_fencing_drills_v35_noanchor.mp4` (delay 1.2 as the v35 clip; one fall in bout 3).
-
-## Open questions (2026-12-23)
-
-1. **No-anchor lunge.** Does the no-anchor lunge still look like a lunge? Compare `chain_eval_fencing_drills_v35_noanchor.mp4` with `chain_eval_v35.mp4`. Measured: shorter front step, hips travel further, both feet off the ground in 22% of lunges vs the v34 dodger (v35: 5%), hits it 99.9%.
-2. **Stand anchor.** How to keep the stand stable without pinning it to v24's footwork (v24 shuffles too)? Without the anchor, foot slip and gap drift fall, but the stand's sword discipline loosens (92% → 85%) and the lunge changes shape. Options: a weaker anchor, an anchor on everything but the feet, or no anchor with the stand-sword terms watched.
-3. **Dodge at a true 1.8 m.** v34/v35's dodger stays in counter range but gets hit about twice as often as v33's (no delay: 65% vs 30% against the v33 lunge). Training numbers hide this because exchanges start at drifted gaps (~2.0–2.2 m). Related: what a real dodge is (reference: chain_eval_v33 bout 1, first exchange, a hips-first backstep).

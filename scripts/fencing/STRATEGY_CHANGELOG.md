@@ -65,7 +65,7 @@ first confirmation the fix works.
 
 ---
 
-## strategy-v10 — current: THRUST-only hit (point-first, no slaps)
+## strategy-v10 — THRUST-only hit (point-first, no slaps)
 
 **Built on:** `drills-v9` (unchanged low-level). Same strategy config as v8/v9; the only change is
 the hit detector, tightened from v9.
@@ -99,7 +99,7 @@ sane middle value rather than 0 or ~1?)_
 
 ---
 
-## strategy-v9 — current: BLADE-contact hit detection (same drills-v9 low-level)
+## strategy-v9 — BLADE-contact hit detection (same drills-v9 low-level)
 
 **Built on:** `drills-v9` (unchanged — same low-level as v8). Identical strategy config to v8
 (offense-only dense `dense_mix=0.05`, `time_pen_w=0.005`, contact penalty + body-contact
