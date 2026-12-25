@@ -1,0 +1,70 @@
+# CVIS camera-ready: reviewer feedback and plan
+
+Final paper due **2026-01-15**. 3 reviews, all **4 (Marginal Accept)**, confidence 1-2.
+Page limit: 4 pages **excluding references**.
+
+## Feedback (grouped)
+
+### Raised by all three
+1. **Baseline comparison is unfair or confounded.**
+   - 1 baseline seed vs 3 of ours; our seeds vary widely (43-80%).
+   - Different rules: baseline trained with the 45-frame win rule, evaluated with the 2-frame rule.
+   - Different reward and budget, so the gain can't be attributed to the hierarchy.
+   - R3 suggests: (a) evaluate both methods under both win rules; (b) retrain the flat baseline under
+     our win/contact/termination rules; (c) train a flat policy with OUR shaped rewards and budget.
+   - R2: ablations of the hierarchy, the rewards and drill-based training.
+2. **"Human-like" isn't measured.**
+   - Jerk, foot sliding and falls measure smoothness and stability, not human-likeness.
+   - R3: evaluation-only comparison to the SMPLOlympics fencing mocap (stance width, lunge length
+     and speed, sword-arm extension, or a discriminator / feature-distance score); otherwise soften
+     "human-like" in the title and abstract.
+   - R2: small human or expert study.
+
+### Raised by one reviewer each
+- R2: report std / confidence intervals.
+- R3: motion metrics per drill or over fixed-length windows, plus mean bout length per method.
+  En garde % is rewarded for our method only, so it is a skill check, not human-likeness.
+- R2: only 2 drill transitions trained; test transitions not seen in training.
+- R3: per-seed drill-selection frequencies and drill-switch rate. Does the low fall rate come from
+  avoiding risky drills?
+- R3 clarifications:
+  - who the strategy plays against in self-play;
+  - whether seeds were fine-tuned from the same checkpoint (camera-ready: all from scratch);
+  - Table 2 touch fractions sum to ~1: are bouts with no touch excluded?
+  - live dodger vs. refreshed-copy opponent in drills training;
+  - Table 1 footnote 3 says no posture term for the lunge, but the Lunge row has 0.30 r_up;
+  - control frequency (30 Hz), so "15 steps" and the "32-step horizon" read in seconds;
+  - define en garde, termination and falls in the text (not footnotes); move Table 4 next to Table 1.
+- R3 writing: put results in the abstract; unclear first sentence; Fig. 1 labels too small;
+  typos ("an agents begin", "the baseline is a single seed").
+
+## Decisions
+- **Not doing (a), evaluation under the 45-frame win rule.** The 45-frame rule (45 cumulative frames
+  of blade contact, 1.5 s at 30 Hz) is not how fencing scores. With (b) and (c), every policy trains
+  and is evaluated under the 2-frame rule, which answers the rule-mismatch point directly.
+  Response: say this in the paper.
+
+## Plan
+| # | Item | Answers | Status |
+|---|------|---------|--------|
+| 1 | Drills from scratch, 3 seeds, 2.4e8 steps (+ E10 fix) | seeds fine-tuned from same ckpt | done 2026-11-27 |
+| 2 | Strategy on each, 730 iters (0.9e8 steps, total 3.3e8) | budget | done 2026-12-24 |
+| 3 | Side splits (seed 2: 14k+1752 iters, 22k+1200 iters) | budget allocation | running |
+| 4 | Flat policy, OUR match reward + rules + drill-wide shaping (arm-back 0.5, posture as hunch penalty 0.15; all x0.05 like the dense reward), 3 seeds x 40k epochs (cr_flatm_s*) | R3 (c), R2 hierarchy ablation | queued 2026-12-25 |
+| 5 | Flat policy, SMPLOlympics reward unchanged, OUR rules (2-frame, body contact ends bout, falls), 3 seeds (cr_flato_s*) | R3 (b), 3 baseline seeds | queued 2026-12-25 |
+| 6 | Head-to-head, 3x3 seeds, mean +- std / CI | R2 stats | after training |
+| 7 | Motion metrics per drill / fixed windows + mean bout length | R3 metrics | after training |
+| 8 | Drill usage and switch rate per seed (eval_h2h logs usage already) | R3 strategy behaviour | after training |
+| 9 | Mocap comparison vs sample_data/fencing_all.pkl (stance, lunge, arm extension) | all: human-like | to do; else soften title |
+| 10 | Unseen-transition test | R2 transitions | optional |
+| 11 | Text fixes and clarifications above | R3 minor | at writing time |
+
+Superseded: cr_flat_s0 (original reward, 2-frame rule, no contact rule) learned to shove for the
+`strike` term: 0.4% of bouts with a touch, 25% falls. Not used in the paper.
+- **Item 4 posture term:** the drills' +0.15 x uprightness bonus enters as a hunch penalty
+  -0.15 x (1 - uprightness): same push toward upright, minus a per-step constant. With the bonus, an
+  upright fencer nets +0.0025 per live step (after the 0.05 mix) against the 0.005 time cost, so stalling
+  pays. Paper: "equivalent to the drills' posture bonus up to a per-step constant, removed so it does
+  not cancel the time cost". Approved 2026-12-25.
+- Superseded: cr_flatbr_s0 (match reward, no shaping) stalled into 100% timeouts by epoch ~1.6k
+  (a smoke run with the same recipe and seed touched in 35% of bouts at epoch 1.5k), so it is unstable.

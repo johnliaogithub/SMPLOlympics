@@ -6,12 +6,25 @@
 #     epochs, so each network trained for only ~20k of its 40k epochs.
 #   - 2-frame win rule (was the SMPLOlympics default of 45 frames in total).
 #   - ENV_AUDIT E10 fix (game_state_fresh).
-#   bash scripts/fencing/camera_ready/train_baseline.sh <seed>     # rerun to resume
+#   - the strategy env's bout rules and reward (env.bout_rules, see humanoid_fencing.py): body contact
+#     ends the bout, +-1 touch outcome, -1 for contact / own out-of-bounds / own fall, soft contact and
+#     time penalties, 0.05 x offense-only dense reward. The first camera-ready baseline (cr_flat_s0,
+#     original SMPLOlympics reward) learned to shove for the strike term instead of fencing.
+#   bash scripts/fencing/camera_ready/train_baseline.sh <seed> [match|original]     # rerun to resume
 export LD_LIBRARY_PATH=/pub0/johnliao/miniconda3/envs/isaac/lib:$LD_LIBRARY_PATH
 cd /pub0/johnliao/SMPLOlympics-cr
 mkdir -p /tmp/j73liao
-SEED="${1:?usage: $0 <seed>}"
-EXP_NAME=cr_flat_s${SEED}
+SEED="${1:?usage: $0 <seed> [match|original]}"
+VARIANT="${2:-match}"
+case "$VARIANT" in
+  # plan item 4 (R3 (c)): our match reward + the shaping every drill shares (posture, free arm back)
+  match)    EXP_NAME=${EXP_NAME_OVERRIDE:-cr_flatm_s${SEED}}
+            VAR_ARGS=(+env.bout_reward=match +env.bout_posture_w=0.15 +env.bout_arm_back_w=0.5) ;;
+  # plan item 5 (R3 (b)): SMPLOlympics reward unchanged, our bout rules
+  original) EXP_NAME=${EXP_NAME_OVERRIDE:-cr_flato_s${SEED}}
+            VAR_ARGS=(+env.bout_reward=original) ;;
+  *) echo "variant must be match or original"; exit 1 ;;
+esac
 OUT=output/HumanoidIm/${EXP_NAME}
 LATEST=$(ls ${OUT}/Humanoid_[0-9]*.pth 2>/dev/null | grep -v "_op\.pth" | sort -V | tail -1)
 if [[ -n "$LATEST" ]]; then N=$(basename "$LATEST" .pth | sed 's/Humanoid_//'); CK="epoch=$((10#$N))"; echo "[resume] $LATEST"; else CK="epoch=0"; fi
@@ -41,6 +54,7 @@ python phc/run_hydra.py \
     +env.hit_swept=True \
     +env.win_frame_hit=2 \
     +env.game_state_fresh=True \
+    +env.bout_rules=True \
     learning.params.config.switch_frequency=1000000000 \
     +learning.params.config.opponent_sync_frequency=500 \
     learning.params.config.task_reward_w=1.0 \
@@ -49,4 +63,5 @@ python phc/run_hydra.py \
     learning.params.config.max_epochs=40000 \
     seed=${SEED} \
     ${CK} \
-    "${@:2}"
+    "${VAR_ARGS[@]}" \
+    "${@:3}"

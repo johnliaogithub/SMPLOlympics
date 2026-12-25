@@ -107,6 +107,31 @@ class HumanoidFencing(humanoid_amp_task.HumanoidAMPTask):
         self.win_counter_per_env = cfg["env"].get("win_counter_per_env", True)
         # ENV_AUDIT E10 fix (see post_physics_step). Off by default so existing recipes keep their dynamics.
         self.game_state_fresh = cfg["env"].get("game_state_fresh", False)
+        # Camera-ready: give the flat baseline the SAME bout rules and reward as the strategy env
+        # (humanoid_fencing_strategy.py macro_step): body contact (root gap < contact_term_dist) ends
+        # the bout; per agent: +1 own touch, -1 opponent touch, -contact_term_pen for a bout ended by
+        # body contact / own out-of-bounds / own fall with no touch, a soft contact penalty, a
+        # per-step time cost, plus dense_mix x the offense-only dense reward (strike, terminate, hit).
+        # Without these the baseline farmed the strike (body-force) term by shoving. Off by default.
+        self.bout_rules = cfg["env"].get("bout_rules", False)
+        if self.bout_rules:
+            self._br_contact_term_dist = cfg["env"].get("contact_term_dist", 0.4)
+            self._br_contact_term_pen = cfg["env"].get("contact_term_pen", 1.0)
+            self._br_contact_pen_w = cfg["env"].get("contact_pen_w", 0.05)
+            self._br_contact_pen_dist = cfg["env"].get("contact_pen_dist", 0.6)
+            self._br_time_pen_w = cfg["env"].get("time_pen_w", 0.005)
+            self._br_dense_mix = cfg["env"].get("bout_dense_mix", 0.05)
+            # bout_reward: "match" = the strategy's reward (above); "original" = keep the SMPLOlympics
+            # dense reward unchanged and only apply the bout rules (terminations).
+            self._br_reward = cfg["env"].get("bout_reward", "match")
+            # Shaping shared by every drill (humanoid_fencing_drills.py): upright posture and free arm
+            # kept back. Added in "match" mode, mixed in like the dense reward (x bout_dense_mix).
+            # Posture enters as a hunch PENALTY, -(1 - spine_up_z), not the drills' +spine_up_z bonus:
+            # a positive per-step term would outweigh the time cost and pay the agent for stalling.
+            self._br_posture_w = cfg["env"].get("bout_posture_w", 0.0)
+            self._br_arm_back_w = cfg["env"].get("bout_arm_back_w", 0.0)
+            self._br_raw = [None, None]
+            self._br_acc = {k: 0. for k in ["done", "touch", "contact", "oob", "fall", "timeout"]}
         self.env_ids_all = torch.arange(self.num_envs).to(self.device)
         self.warmup_time = int(250/self.dt)
         self.step_counter = 0
@@ -451,6 +476,8 @@ class HumanoidFencing(humanoid_amp_task.HumanoidAMPTask):
                                                         contact_force_norm, opponent_contact_force_norm[:,0],
                                                         opponent_root_state[:, 0],  opponent_body_pos[:, 0], sword_tip_pos, sword_hit_state, self._target_ids, self.dt, self.reward_weights)
             self.rew_buf[i*self.num_envs:(i+1)*self.num_envs] = reward
+            if self.bout_rules:
+                self._br_raw[i] = reward_raw
 
             if i == 0:
                 # stash the learner's raw reward components [vel,facing,strike,terminate,hit]
@@ -598,6 +625,9 @@ class HumanoidFencingZ(HumanoidFencing):
         self.fall_termination = cfg["env"].get("fall_termination", False)
         self.fall_head_height = cfg["env"].get("fall_head_height", 0.5)
         self._fall_head_id = self._build_key_body_ids_tensor(["Head"])
+        self._br_pelvis_id = self._build_key_body_ids_tensor(["Pelvis"])
+        self._br_chest_id = self._build_key_body_ids_tensor(["Chest"])
+        self._br_left_arm_ids = self._build_key_body_ids_tensor(["L_Shoulder", "L_Elbow", "L_Hand"])
         return
     
     def step(self, actions):
@@ -635,6 +665,75 @@ class HumanoidFencingZ(HumanoidFencing):
             fallen &= self.progress_buf > 1
             self.reset_buf[:] = torch.logical_or(self.reset_buf, fallen)
             self._terminate_buf[:] = torch.logical_or(self._terminate_buf, fallen)
+        if self.bout_rules:
+            self._apply_bout_rules(stage_cfg.get("enable_win_conditions", True))
+        return
+
+    def _apply_bout_rules(self, win_on):
+        """See bout_rules in __init__. Mirrors HumanoidFencingStrategy.macro_step per physics step."""
+        N = self.num_envs
+        r0, r1 = self._humanoid_root_states_list[0], self._humanoid_root_states_list[1]
+        gap = torch.linalg.norm(r0[..., 0:2] - r1[..., 0:2], dim=-1)
+        contact = gap < self._br_contact_term_dist
+        self.reset_buf[:] = self.reset_buf | contact
+        self._terminate_buf[:] = self._terminate_buf | contact
+        done = self.reset_buf.bool()
+        green = self.green_win.bool() & done & win_on
+        red = self.red_win.bool() & done & win_on
+        is_win = green | red
+        bb = self.bounding_box
+        w = self.reward_weights
+        soft = torch.clamp_min(self._br_contact_pen_dist - gap, 0.0)
+        # _compute_reset uses compute_humanoid_reset (with early termination) until warmup_time; count
+        # those endings as the fallen agent's fall, or ending the bout early escapes the time cost.
+        early = self._enable_early_termination and not (self.step_counter > self.warmup_time or flags.test)
+        oob_any = torch.zeros_like(done)
+        fall_any = torch.zeros_like(done)
+        for i in range(2):
+            rs = self._humanoid_root_states_list[i]
+            own_oob = (rs[:, 0] < bb[0]) | (rs[:, 0] > bb[1]) | (rs[:, 1] < bb[2]) | (rs[:, 1] > bb[3])
+            own_fell = (self._rigid_body_pos_list[i][:, self._fall_head_id[0], 2] < self.fall_head_height
+                        if self.fall_termination else torch.zeros_like(own_oob))
+            if early:   # warmup-phase early termination (any non-contact body below termination height)
+                low = self._rigid_body_pos_list[i][..., 2] < self._termination_heights
+                low[:, self._contact_body_ids] = False
+                own_fell = own_fell | (low.any(dim=-1) & (self.progress_buf > 1))
+            oob_any |= own_oob
+            fall_any |= own_fell
+            outcome = (green.float() - red.float()) * (1.0 if i == 0 else -1.0)
+            bad = (contact | own_oob | own_fell) & done & ~is_win
+            outcome = torch.where(bad, torch.full_like(outcome, -self._br_contact_term_pen), outcome)
+            if self._br_reward == "original":
+                continue        # rew_buf keeps the SMPLOlympics reward from _compute_reward
+            rr = self._br_raw[i]
+            dense = w['reward_s'] * rr[:, 2] + w['reward_t'] * rr[:, 3] + w['reward_h'] * rr[:, 4]
+            if self._br_posture_w > 0 or self._br_arm_back_w > 0:
+                body = self._rigid_body_pos_list[i]
+                chest = body[:, self._br_chest_id[0]]
+                spine_up = torch.nn.functional.normalize(chest - body[:, self._br_pelvis_id[0]], dim=-1)
+                hunch = 1.0 - torch.clamp(spine_up[:, 2], 0.0, 1.0)
+                opp = self._humanoid_root_states_list[1 - i][:, 0:2]
+                tar_dir = torch.nn.functional.normalize(opp - rs[:, 0:2], dim=-1)
+                arm_fwd = torch.sum((body[:, self._br_left_arm_ids, 0:2] - chest[:, None, 0:2]) * tar_dir[:, None, :], dim=-1)
+                arm_back = torch.clamp(arm_fwd.max(dim=-1).values / 0.3, 0.0, 1.0)
+                dense = dense - self._br_posture_w * hunch - self._br_arm_back_w * arm_back
+            self.rew_buf[i * N:(i + 1) * N] = (outcome * done.float() - self._br_contact_pen_w * soft
+                                               - self._br_time_pen_w + self._br_dense_mix * dense)
+        # end-cause tally for logging (fractions of ended bouts), flushed every ~32 steps
+        a = self._br_acc
+        a["done"] += float(done.sum())
+        a["touch"] += float(is_win.sum())
+        a["contact"] += float((done & contact & ~is_win).sum())
+        a["oob"] += float((done & oob_any & ~contact & ~is_win).sum())
+        a["fall"] += float((done & fall_any & ~oob_any & ~contact & ~is_win).sum())
+        a["timeout"] += float((done & ~fall_any & ~oob_any & ~contact & ~is_win).sum())
+        if a["done"] >= 32 * 8:
+            if not hasattr(self, '_tb_scalars'):
+                self._tb_scalars = {}
+            for k in ["touch", "contact", "oob", "fall", "timeout"]:
+                self._tb_scalars[f"bout/{k}"] = a[k] / a["done"]
+            for k in a:
+                a[k] = 0.
         return
 
 #####################################################################
