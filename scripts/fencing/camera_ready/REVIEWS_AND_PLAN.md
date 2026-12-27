@@ -50,8 +50,8 @@ Page limit: 4 pages **excluding references**.
 | 1 | Drills from scratch, 3 seeds, 2.4e8 steps (+ E10 fix) | seeds fine-tuned from same ckpt | done 2026-11-27 |
 | 2 | Strategy on each, 730 iters (0.9e8 steps, total 3.3e8) | budget | done 2026-12-24 |
 | 3 | Side splits (seed 2: 14k+1752 iters, 22k+1200 iters) | budget allocation | running |
-| 4 | Flat policy, OUR match reward + rules + drill-wide shaping (arm-back 0.5, posture as hunch penalty 0.15; all x0.05 like the dense reward), 3 seeds x 40k epochs (cr_flatm_s*) | R3 (c), R2 hierarchy ablation | queued 2026-12-25 |
-| 5 | Flat policy, SMPLOlympics reward unchanged, OUR rules (2-frame, body contact ends bout, falls), 3 seeds (cr_flato_s*) | R3 (b), 3 baseline seeds | queued 2026-12-25 |
+| 4 | Flat policy, OUR match reward + rules + drill-wide shaping (arm-back 0.5, posture as hunch penalty 0.15; all x0.05 like the dense reward), 3 seeds x 40k epochs (cr_flatm_s*) | R3 (c), R2 hierarchy ablation | DECIDED 2026-12-27: not trained to 40k; report the stall as the result (see below) |
+| 5 | Flat policy, SMPLOlympics reward unchanged, OUR rules (2-frame, body contact ends bout, falls), 3 seeds (cr_flato_s*) | R3 (b), 3 baseline seeds | running since 2026-12-26 22:32 (queue_flat.sh, d9b2386) |
 | 6 | Head-to-head, 3x3 seeds, mean +- std / CI | R2 stats | after training |
 | 7 | Motion metrics per drill / fixed windows + mean bout length | R3 metrics | after training |
 | 8 | Drill usage and switch rate per seed (eval_h2h logs usage already) | R3 strategy behaviour | after training |
@@ -68,3 +68,16 @@ Superseded: cr_flat_s0 (original reward, 2-frame rule, no contact rule) learned 
   not cancel the time cost". Approved 2026-12-25.
 - Superseded: cr_flatbr_s0 (match reward, no shaping) stalled into 100% timeouts by epoch ~1.6k
   (a smoke run with the same recipe and seed touched in 35% of bouts at epoch 1.5k), so it is unstable.
+
+## Item 4 result (decided 2026-12-27)
+Flat policy under our full match reward never discovers a touch; it learns to stall to the time limit.
+- Smoke cr_smoke_match (seed 0, 1500 epochs, W&B e8pwzn30): touch 0% throughout; timeouts 0% -> 98% by epoch ~680, 100% by 1.3k.
+- cr_flatbr_s0 (same reward without arm/posture shaping, W&B dvqsric2): 100% timeouts by epoch ~1.6k
+  (its earlier smoke had reached 35% touch at 1.5k, so the outcome is unstable, but stalling is where it ends up).
+- Why: a timeout costs ~-0.87 in time penalty vs -1 for a fall/OOB/contact; with no touches found, stalling is cheapest.
+- Caveat for the paper: evidence is <=1.6k epochs (~6e6 steps), not the 40k-epoch budget, and 1-2 seeds.
+User decision: report as the result, no further item-4 training.
+
+## Item 5 smoke (2026-12-26, W&B ej9fooia)
+Dec 24 CUDA illegal-memory-access crash did not recur (transient). At 1500 epochs: touch 0%, timeout 77%,
+falls 9%, OOB 13%, raw strike rising to 3.5 -> policy farms contact force (arm/blade pushing at >0.4 m root gap).
