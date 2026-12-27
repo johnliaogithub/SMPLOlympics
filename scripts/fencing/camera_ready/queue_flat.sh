@@ -8,13 +8,12 @@ export CUDA_DEVICE_ORDER=PCI_BUS_ID PYTHONUNBUFFERED=1 PATH=/pub0/johnliao/minic
 mkdir -p /tmp/j73liao output/camera_ready/logs
 L=output/camera_ready/logs; Q=$L/queue_flat.jobs; LOCK=$L/queue_flat.lock
 cat > $Q <<'JOBS'
-flatm_s0 train_baseline.sh 0 match
 flato_s0 train_baseline.sh 0 original
-flatm_s1 train_baseline.sh 1 match
 flato_s1 train_baseline.sh 1 original
-flatm_s2 train_baseline.sh 2 match
 flato_s2 train_baseline.sh 2 original
 JOBS
+# item 4 (match) jobs on hold 2026-12-26: smoke test stalled to 100% timeouts, 0 touches
+#   flatm_s{0,1,2} train_baseline.sh {0,1,2} match
 pop() { flock $LOCK bash -c "head -1 $Q; sed -i 1d $Q"; }
 worker() {
   local gpu=$1
