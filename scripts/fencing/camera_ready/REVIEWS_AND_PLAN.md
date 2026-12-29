@@ -81,3 +81,19 @@ User decision: report as the result, no further item-4 training.
 ## Item 5 smoke (2026-12-26, W&B ej9fooia)
 Dec 24 CUDA illegal-memory-access crash did not recur (transient). At 1500 epochs: touch 0%, timeout 77%,
 falls 9%, OOB 13%, raw strike rising to 3.5 -> policy farms contact force (arm/blade pushing at >0.4 m root gap).
+
+## Eval results (2026-12-29, queue_eval.sh @ c7ae97e; rows tagged cr_* in output/paper/h2h.csv, metrics.csv)
+3x3 head-to-head, strategy s vs item-5 flat f, mean of both sides (sides agree within 1-2 pts).
+"lost" = own fall or own out-of-bounds with no touch (a -1 in our bout rules).
+
+| s\f | f0: ours touch / ours lost / flat lost / contact | f1 | f2 |
+|---|---|---|---|
+| s0 | 0.00 / 0.55 / 0.27 / 0.09 | 0.21 / 0.36 / 0.04 / 0.33 | 0.77 / 0.01 / 0.20 / 0.00 |
+| s1 | 0.03 / 0.89 / 0.02 / 0.04 | 0.00 / 0.31 / 0.02 / 0.67 | 0.09 / 0.06 / 0.85 / 0.00 |
+| s2 | 0.00 / 0.75 / 0.03 / 0.18 | 0.00 / 0.59 / 0.11 / 0.28 | 0.38 / 0.02 / 0.60 / 0.00 |
+Flat touch rate <= 0.3% in every pairing. Mean over 9: ours touch 0.17, ours lost 0.39, flat lost 0.24, contact 0.18.
+f0/f1 shove our fencer over / out; f2 mostly falls/goes out by itself.
+vs the paper's old flat (paper_flat_s0): ours touch share s0 0.33, s1 0.47, s2 0.81 (paper: 0.42/0.63/0.80).
+Sanity: paper checkpoints through the new launcher reproduce paper (0.79 / 0.18).
+Motion (240-step bouts): flat item 5 spine_up 0.83/0.55/0.91, en garde 0%, stance split <=0.06 m;
+strategy spine_up 0.95-0.98, en garde 7-9%, split 0.25-0.47 m; jerk strategy 172/108/135 vs flat 188/531/78.
