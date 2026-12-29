@@ -1,0 +1,40 @@
+h2h_s0_f0_side0 eval_h2h.sh output/HumanoidIm/cr_drills_s0/Humanoid.pth output/HumanoidIm/cr_strategy_s0/strategy_00000729.pth output/HumanoidIm/cr_flato_s0/Humanoid.pth 0 cr_s0_f0_side0
+h2h_s0_f0_side1 eval_h2h.sh output/HumanoidIm/cr_drills_s0/Humanoid.pth output/HumanoidIm/cr_strategy_s0/strategy_00000729.pth output/HumanoidIm/cr_flato_s0/Humanoid.pth 1 cr_s0_f0_side1
+h2h_s0_f1_side0 eval_h2h.sh output/HumanoidIm/cr_drills_s0/Humanoid.pth output/HumanoidIm/cr_strategy_s0/strategy_00000729.pth output/HumanoidIm/cr_flato_s1/Humanoid.pth 0 cr_s0_f1_side0
+h2h_s0_f1_side1 eval_h2h.sh output/HumanoidIm/cr_drills_s0/Humanoid.pth output/HumanoidIm/cr_strategy_s0/strategy_00000729.pth output/HumanoidIm/cr_flato_s1/Humanoid.pth 1 cr_s0_f1_side1
+h2h_s0_f2_side0 eval_h2h.sh output/HumanoidIm/cr_drills_s0/Humanoid.pth output/HumanoidIm/cr_strategy_s0/strategy_00000729.pth output/HumanoidIm/cr_flato_s2/Humanoid.pth 0 cr_s0_f2_side0
+h2h_s0_f2_side1 eval_h2h.sh output/HumanoidIm/cr_drills_s0/Humanoid.pth output/HumanoidIm/cr_strategy_s0/strategy_00000729.pth output/HumanoidIm/cr_flato_s2/Humanoid.pth 1 cr_s0_f2_side1
+h2h_s0_paperflat eval_h2h.sh output/HumanoidIm/cr_drills_s0/Humanoid.pth output/HumanoidIm/cr_strategy_s0/strategy_00000729.pth output/HumanoidIm/paper_flat_s0/Humanoid.pth 0 cr_s0_paperflat_side0
+mot_strat_s0 eval_h2h.sh output/HumanoidIm/cr_drills_s0/Humanoid.pth output/HumanoidIm/cr_strategy_s0/strategy_00000729.pth output/HumanoidIm/cr_flato_s0/Humanoid.pth 2 cr_strategy_s0 +env.h2h_steps=240
+mot_ours_s0 eval_motion.sh ours output/HumanoidIm/cr_drills_s0/Humanoid.pth cr_ours_s0
+mot_flat_s0 eval_motion.sh flat output/HumanoidIm/cr_flato_s0/Humanoid.pth cr_flato_s0
+h2h_s1_f0_side0 eval_h2h.sh output/HumanoidIm/cr_drills_s1/Humanoid.pth output/HumanoidIm/cr_strategy_s1/strategy_00000729.pth output/HumanoidIm/cr_flato_s0/Humanoid.pth 0 cr_s1_f0_side0
+h2h_s1_f0_side1 eval_h2h.sh output/HumanoidIm/cr_drills_s1/Humanoid.pth output/HumanoidIm/cr_strategy_s1/strategy_00000729.pth output/HumanoidIm/cr_flato_s0/Humanoid.pth 1 cr_s1_f0_side1
+h2h_s1_f1_side0 eval_h2h.sh output/HumanoidIm/cr_drills_s1/Humanoid.pth output/HumanoidIm/cr_strategy_s1/strategy_00000729.pth output/HumanoidIm/cr_flato_s1/Humanoid.pth 0 cr_s1_f1_side0
+h2h_s1_f1_side1 eval_h2h.sh output/HumanoidIm/cr_drills_s1/Humanoid.pth output/HumanoidIm/cr_strategy_s1/strategy_00000729.pth output/HumanoidIm/cr_flato_s1/Humanoid.pth 1 cr_s1_f1_side1
+h2h_s1_f2_side0 eval_h2h.sh output/HumanoidIm/cr_drills_s1/Humanoid.pth output/HumanoidIm/cr_strategy_s1/strategy_00000729.pth output/HumanoidIm/cr_flato_s2/Humanoid.pth 0 cr_s1_f2_side0
+h2h_s1_f2_side1 eval_h2h.sh output/HumanoidIm/cr_drills_s1/Humanoid.pth output/HumanoidIm/cr_strategy_s1/strategy_00000729.pth output/HumanoidIm/cr_flato_s2/Humanoid.pth 1 cr_s1_f2_side1
+h2h_s1_paperflat eval_h2h.sh output/HumanoidIm/cr_drills_s1/Humanoid.pth output/HumanoidIm/cr_strategy_s1/strategy_00000729.pth output/HumanoidIm/paper_flat_s0/Humanoid.pth 0 cr_s1_paperflat_side0
+mot_strat_s1 eval_h2h.sh output/HumanoidIm/cr_drills_s1/Humanoid.pth output/HumanoidIm/cr_strategy_s1/strategy_00000729.pth output/HumanoidIm/cr_flato_s0/Humanoid.pth 2 cr_strategy_s1 +env.h2h_steps=240
+mot_ours_s1 eval_motion.sh ours output/HumanoidIm/cr_drills_s1/Humanoid.pth cr_ours_s1
+mot_flat_s1 eval_motion.sh flat output/HumanoidIm/cr_flato_s1/Humanoid.pth cr_flato_s1
+h2h_s2_f0_side0 eval_h2h.sh output/HumanoidIm/cr_drills_s2/Humanoid.pth output/HumanoidIm/cr_strategy_s2/strategy_00000729.pth output/HumanoidIm/cr_flato_s0/Humanoid.pth 0 cr_s2_f0_side0
+h2h_s2_f0_side1 eval_h2h.sh output/HumanoidIm/cr_drills_s2/Humanoid.pth output/HumanoidIm/cr_strategy_s2/strategy_00000729.pth output/HumanoidIm/cr_flato_s0/Humanoid.pth 1 cr_s2_f0_side1
+h2h_s2_f1_side0 eval_h2h.sh output/HumanoidIm/cr_drills_s2/Humanoid.pth output/HumanoidIm/cr_strategy_s2/strategy_00000729.pth output/HumanoidIm/cr_flato_s1/Humanoid.pth 0 cr_s2_f1_side0
+h2h_s2_f1_side1 eval_h2h.sh output/HumanoidIm/cr_drills_s2/Humanoid.pth output/HumanoidIm/cr_strategy_s2/strategy_00000729.pth output/HumanoidIm/cr_flato_s1/Humanoid.pth 1 cr_s2_f1_side1
+h2h_s2_f2_side0 eval_h2h.sh output/HumanoidIm/cr_drills_s2/Humanoid.pth output/HumanoidIm/cr_strategy_s2/strategy_00000729.pth output/HumanoidIm/cr_flato_s2/Humanoid.pth 0 cr_s2_f2_side0
+h2h_s2_f2_side1 eval_h2h.sh output/HumanoidIm/cr_drills_s2/Humanoid.pth output/HumanoidIm/cr_strategy_s2/strategy_00000729.pth output/HumanoidIm/cr_flato_s2/Humanoid.pth 1 cr_s2_f2_side1
+h2h_s2_paperflat eval_h2h.sh output/HumanoidIm/cr_drills_s2/Humanoid.pth output/HumanoidIm/cr_strategy_s2/strategy_00000729.pth output/HumanoidIm/paper_flat_s0/Humanoid.pth 0 cr_s2_paperflat_side0
+mot_strat_s2 eval_h2h.sh output/HumanoidIm/cr_drills_s2/Humanoid.pth output/HumanoidIm/cr_strategy_s2/strategy_00000729.pth output/HumanoidIm/cr_flato_s0/Humanoid.pth 2 cr_strategy_s2 +env.h2h_steps=240
+mot_ours_s2 eval_motion.sh ours output/HumanoidIm/cr_drills_s2/Humanoid.pth cr_ours_s2
+mot_flat_s2 eval_motion.sh flat output/HumanoidIm/cr_flato_s2/Humanoid.pth cr_flato_s2
+h2h_split14k_f0 eval_h2h.sh output/HumanoidIm/cr_drills_s2/Humanoid_00014000.pth output/HumanoidIm/cr_strategy_s2_split14k/strategy_00001751.pth output/HumanoidIm/cr_flato_s0/Humanoid.pth 0 cr_s2split14k_f0_side0
+h2h_split14k_f1 eval_h2h.sh output/HumanoidIm/cr_drills_s2/Humanoid_00014000.pth output/HumanoidIm/cr_strategy_s2_split14k/strategy_00001751.pth output/HumanoidIm/cr_flato_s1/Humanoid.pth 0 cr_s2split14k_f1_side0
+h2h_split14k_f2 eval_h2h.sh output/HumanoidIm/cr_drills_s2/Humanoid_00014000.pth output/HumanoidIm/cr_strategy_s2_split14k/strategy_00001751.pth output/HumanoidIm/cr_flato_s2/Humanoid.pth 0 cr_s2split14k_f2_side0
+h2h_split14k_fpaper eval_h2h.sh output/HumanoidIm/cr_drills_s2/Humanoid_00014000.pth output/HumanoidIm/cr_strategy_s2_split14k/strategy_00001751.pth output/HumanoidIm/paper_flat_s0/Humanoid.pth 0 cr_s2split14k_fpaper_side0
+mot_strat_split14k eval_h2h.sh output/HumanoidIm/cr_drills_s2/Humanoid_00014000.pth output/HumanoidIm/cr_strategy_s2_split14k/strategy_00001751.pth output/HumanoidIm/cr_flato_s0/Humanoid.pth 2 cr_strategy_s2split14k +env.h2h_steps=240
+h2h_split22k_f0 eval_h2h.sh output/HumanoidIm/cr_drills_s2/Humanoid_00022000.pth output/HumanoidIm/cr_strategy_s2_split22k/strategy_00001199.pth output/HumanoidIm/cr_flato_s0/Humanoid.pth 0 cr_s2split22k_f0_side0
+h2h_split22k_f1 eval_h2h.sh output/HumanoidIm/cr_drills_s2/Humanoid_00022000.pth output/HumanoidIm/cr_strategy_s2_split22k/strategy_00001199.pth output/HumanoidIm/cr_flato_s1/Humanoid.pth 0 cr_s2split22k_f1_side0
+h2h_split22k_f2 eval_h2h.sh output/HumanoidIm/cr_drills_s2/Humanoid_00022000.pth output/HumanoidIm/cr_strategy_s2_split22k/strategy_00001199.pth output/HumanoidIm/cr_flato_s2/Humanoid.pth 0 cr_s2split22k_f2_side0
+h2h_split22k_fpaper eval_h2h.sh output/HumanoidIm/cr_drills_s2/Humanoid_00022000.pth output/HumanoidIm/cr_strategy_s2_split22k/strategy_00001199.pth output/HumanoidIm/paper_flat_s0/Humanoid.pth 0 cr_s2split22k_fpaper_side0
+mot_strat_split22k eval_h2h.sh output/HumanoidIm/cr_drills_s2/Humanoid_00022000.pth output/HumanoidIm/cr_strategy_s2_split22k/strategy_00001199.pth output/HumanoidIm/cr_flato_s0/Humanoid.pth 2 cr_strategy_s2split22k +env.h2h_steps=240
