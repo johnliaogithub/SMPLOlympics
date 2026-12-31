@@ -164,6 +164,8 @@ def main(cfg_hydra: DictConfig) -> None:
     for kk, v in row.items():
         print(f"  {kk:26s} {v}")
     write_row(row, "output/paper/h2h.csv")
+    if hasattr(task, "body_contact_report"):
+        task.body_contact_report()
 
 
 if __name__ == "__main__":

@@ -8,10 +8,11 @@ export CUDA_DEVICE_ORDER=PCI_BUS_ID PYTHONUNBUFFERED=1 PATH=/pub0/johnliao/minic
 mkdir -p /tmp/j73liao output/camera_ready/logs
 L=output/camera_ready/logs; Q=$L/queue_flat.jobs; LOCK=$L/queue_flat.lock
 cat > $Q <<'JOBS'
-flato_s0 train_baseline.sh 0 original
-flato_s1 train_baseline.sh 1 original
-flato_s2 train_baseline.sh 2 original
+flatoc_s0 train_baseline.sh 0 original_bc
+flatoc_s1 train_baseline.sh 1 original_bc
+flatoc_s2 train_baseline.sh 2 original_bc
 JOBS
+# 2026-12-26..28: flato_s{0,1,2} (original, pelvis-gap contact rule only) -- done; superseded by flatoc (ENV_AUDIT E11)
 # item 4 (match) jobs on hold 2026-12-26: smoke test stalled to 100% timeouts, 0 touches
 #   flatm_s{0,1,2} train_baseline.sh {0,1,2} match
 pop() { flock $LOCK bash -c "head -1 $Q; sed -i 1d $Q"; }

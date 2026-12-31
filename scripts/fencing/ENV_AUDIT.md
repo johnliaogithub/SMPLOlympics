@@ -200,3 +200,25 @@ The following were checked and ruled out:
 - **Verified:** printed the termination heights (only `R_Hand` = 0.30 differs from the default).
 - **Impact:** only the upstream fall rule uses this, i.e. the first ~234 epochs of a fresh run.
   v22's head-height fall termination does not use it.
+
+## E11 — "Body contact" rule only checks pelvis distance; arm/torso contact is invisible (added 2026-12-31; fixed behind a flag)
+**Where:** strategy-v4 rule (`humanoid_fencing_strategy.py` `_compute_reset`, copied into `bout_rules`):
+body contact := horizontal pelvis-to-pelvis distance < `contact_term_dist` = 0.4 m. Nothing checks limbs or torsos.
+**Why it stayed hidden:** our strategy can only pick fencing drills, so it never clinches; the pelvis gap was a fine proxy
+for it (paper h2h: 0% contact endings). The camera-ready flat baseline (SMPLOlympics reward, whose strike term pays for
+contact force) found the hole: it keeps the pelvises > 0.4 m apart ("butts out") and wrestles with its arms
+(video `output/paper/video/cr_s0_vs_flato0.mp4`: ~4 s clinch, never halted). It knocks our fencer over / out in 31-89%
+of bouts vs flat seeds 0-1.
+**Fix:** `+env.body_contact_term=True`: `HumanoidFencing.body_contact()` tests every non-sword collision shape of one
+fencer against the other's (capsules from the MJCF; boxes as rows of thin capsules; `R_Hand` holds only the sword meshes,
+so blade contact stays a touch, not body contact). Bout ends on surface gap < `body_contact_margin` (default 0.0 m).
+Applied in `bout_rules` (flat training) and `HumanoidFencingStrategy._compute_reset` (eval), OR-ed with the pelvis rule.
+**Verification (2026-12-31):** seg-seg distance matches brute force within 2 mm. In sim (`+env.body_contact_debug=True`
+prints closest body pairs + force on them):
+- strategy s0 vs wrestling flat s0: 100% of bouts end in contact after ~29 steps (was a ~170-step clinch); median
+  surface gap at detection -6 mm, force > 50 N on a flagged body in 98%. Trigger: flat's sword wrist into our spine.
+- strategy vs paper flat (fences, doesn't clinch): margin 2 cm gave 36% contact endings, but median gap +5.6 mm: the force
+  on our chest came from their blade, the off-hand was only near -> false positives. Margin 0: 4.7% contact, median gap
+  -1.4 mm, force > 10 N in 100%; touch rates ~unchanged (ours 32% -> 32%, theirs 65% -> 61%). Triggers: their off-hand on
+  our chest, their off-elbow vs our sword arm.
+- Our fencer is the passive side in nearly all detections (our chest / sword arm vs their off-arm, or toe clashes).

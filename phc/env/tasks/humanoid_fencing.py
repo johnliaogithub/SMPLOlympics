@@ -113,6 +113,11 @@ class HumanoidFencing(humanoid_amp_task.HumanoidAMPTask):
         # body contact / own out-of-bounds / own fall with no touch, a soft contact penalty, a
         # per-step time cost, plus dense_mix x the offense-only dense reward (strike, terminate, hit).
         # Without these the baseline farmed the strike (body-force) term by shoving. Off by default.
+        # Real body contact (any non-sword body parts touching, see body_contact()) ends the bout like
+        # the pelvis-gap rule does. Off by default so earlier runs reproduce.
+        self.body_contact_term = cfg["env"].get("body_contact_term", False)
+        self.body_contact_margin = cfg["env"].get("body_contact_margin", 0.0)
+        self.body_contact_debug = cfg["env"].get("body_contact_debug", False)
         self.bout_rules = cfg["env"].get("bout_rules", False)
         if self.bout_rules:
             self._br_contact_term_dist = cfg["env"].get("contact_term_dist", 0.4)
@@ -301,6 +306,95 @@ class HumanoidFencing(humanoid_amp_task.HumanoidAMPTask):
 
         return
     
+    def _init_body_capsules(self):
+        """Collision shapes of every non-sword body (from the robot MJCF) as capsules in the body
+        frame, for body_contact(). Boxes become a capsule along their longest axis with radius =
+        the 2nd-largest half-extent. R_Hand carries only the sword meshes, so it is skipped."""
+        import xml.etree.ElementTree as ET
+        root = ET.parse(self.cfg.robot.asset["assetFileName"]).getroot()
+        ids, A, B, R = [], [], [], []
+        for body in root.iter('body'):
+            name = body.get('name')
+            if name not in self._body_names:
+                continue
+            for g in body.findall('geom'):
+                if g.get('type') == 'capsule':
+                    ft = [float(v) for v in g.get('fromto').split()]
+                    a, b, r = ft[:3], ft[3:], float(g.get('size').split()[0])
+                    ids.append(self._body_names.index(name)); A.append(a); B.append(b); R.append(r)
+                elif g.get('type') == 'box':
+                    # a row of capsules along the longest axis, radius = smallest half-extent, spread
+                    # over the middle axis: covers the box to within ~ the smallest half-extent
+                    c = torch.tensor([float(v) for v in g.get('pos').split()])
+                    h = torch.tensor([float(v) for v in g.get('size').split()])
+                    lo, mid, hi = torch.argsort(h).tolist()
+                    r = float(h[lo])
+                    ax = torch.zeros(3); ax[hi] = max(float(h[hi]) - r, 0.0)
+                    span = max(float(h[mid]) - r, 0.0)
+                    n = int(torch.ceil(torch.tensor(span / r))) + 1 if span > 0 else 1
+                    for o in torch.linspace(-span, span, n).tolist():
+                        off = torch.zeros(3); off[mid] = o
+                        ids.append(self._body_names.index(name))
+                        A.append((c + off - ax).tolist()); B.append((c + off + ax).tolist()); R.append(r)
+                else:
+                    continue        # sword hilt / blade meshes
+        d = self.device
+        self._cap_ids = torch.tensor(ids, dtype=torch.long, device=d)
+        self._cap_a = torch.tensor(A, device=d)
+        self._cap_b = torch.tensor(B, device=d)
+        self._cap_r = torch.tensor(R, device=d)
+
+    def body_contact(self, margin=None):
+        """(N,) bool: some non-sword body of agent 0 is within `margin` of touching some non-sword
+        body of agent 1 (capsule-capsule distance < r1 + r2 + margin). Blade contact is excluded."""
+        if not hasattr(self, '_cap_ids'):
+            self._init_body_capsules()
+        if margin is None:
+            margin = self.body_contact_margin
+        ends = []
+        for i in range(2):
+            pos = self._rigid_body_pos_list[i][:, self._cap_ids]            # (N,M,3)
+            rot = self._rigid_body_rot_list[i][:, self._cap_ids]            # (N,M,4)
+            N, M = pos.shape[:2]
+            rf = rot.reshape(-1, 4)
+            a = pos + quat_rotate(rf, self._cap_a.expand(N, M, 3).reshape(-1, 3)).view(N, M, 3)
+            b = pos + quat_rotate(rf, self._cap_b.expand(N, M, 3).reshape(-1, 3)).view(N, M, 3)
+            ends.append((a, b))
+        dist = seg_seg_dist(ends[0][0][:, :, None], ends[0][1][:, :, None],
+                            ends[1][0][:, None, :], ends[1][1][:, None, :])      # (N,M,M)
+        rsum = self._cap_r[:, None] + self._cap_r[None, :]
+        g = (dist - rsum).flatten(1)
+        self._body_contact_gap, self._body_contact_pair = g.min(dim=-1)        # (N,) closest surface gap, pair id
+        hit = self._body_contact_gap < margin
+        if self.body_contact_debug:     # histogram of (agent-0 body, agent-1 body) closest pairs at contact
+            if not hasattr(self, '_bc_hist'):
+                self._bc_hist = torch.zeros(g.shape[1], device=g.device)
+            self._bc_hist += torch.bincount(self._body_contact_pair[hit], minlength=g.shape[1]).float()
+            # independent check: net contact force on the two flagged bodies at detection
+            Mc = self._cap_ids.shape[0]
+            k = self._body_contact_pair[hit]
+            f0 = torch.linalg.norm(self._contact_forces_list[0][hit, self._cap_ids[k // Mc]], dim=-1)
+            f1 = torch.linalg.norm(self._contact_forces_list[1][hit, self._cap_ids[k % Mc]], dim=-1)
+            if not hasattr(self, '_bc_force'):
+                self._bc_force = []
+            self._bc_force.append(torch.stack([f0, f1, self._body_contact_gap[hit]], -1).cpu())
+        return hit
+
+    def body_contact_report(self, top=12):
+        if not hasattr(self, '_bc_hist'):
+            return
+        M = self._cap_ids.shape[0]
+        tot = self._bc_hist.sum().clamp_min(1)
+        v, ix = torch.sort(self._bc_hist, descending=True)
+        if getattr(self, '_bc_force', None):
+            F = torch.cat(self._bc_force)
+            fmax = F[:, :2].max(-1).values
+            print(f"[bc] detections {F.shape[0]}: force>10N on a flagged body {float((fmax > 10).float().mean()):.3f}, "
+                  f">50N {float((fmax > 50).float().mean()):.3f}; median gap {float(F[:, 2].median()):.4f} m")
+        for c, k in zip(v[:top].tolist(), ix[:top].tolist()):
+            a, b = self._body_names[self._cap_ids[k // M]], self._body_names[self._cap_ids[k % M]]
+            print(f"[bc] {a:>10s} (agent0) - {b:<10s} (agent1)  {c / float(tot):.3f}")
+
     def get_sword_tip_pos(self):
         extend_curr_pos_list = []
         for i in range(self.num_agents):
@@ -675,6 +769,8 @@ class HumanoidFencingZ(HumanoidFencing):
         r0, r1 = self._humanoid_root_states_list[0], self._humanoid_root_states_list[1]
         gap = torch.linalg.norm(r0[..., 0:2] - r1[..., 0:2], dim=-1)
         contact = gap < self._br_contact_term_dist
+        if self.body_contact_term:
+            contact = contact | self.body_contact()
         self.reset_buf[:] = self.reset_buf | contact
         self._terminate_buf[:] = self._terminate_buf | contact
         done = self.reset_buf.bool()
@@ -735,6 +831,24 @@ class HumanoidFencingZ(HumanoidFencing):
             for k in a:
                 a[k] = 0.
         return
+
+
+def seg_seg_dist(p1, q1, p2, q2):
+    """Closest distance between segments p1-q1 and p2-q2 (broadcast over leading dims)."""
+    d1, d2, r = q1 - p1, q2 - p2, p1 - p2
+    a = (d1 * d1).sum(-1).clamp_min(1e-9)
+    e = (d2 * d2).sum(-1).clamp_min(1e-9)
+    f = (d2 * r).sum(-1)
+    c = (d1 * r).sum(-1)
+    b = (d1 * d2).sum(-1)
+    den = (a * e - b * b).clamp_min(1e-9)
+    s = ((b * f - c * e) / den).clamp(0.0, 1.0)
+    t = (b * s + f) / e
+    t_c = t.clamp(0.0, 1.0)
+    s = torch.where(t != t_c, ((b * t_c - c) / a).clamp(0.0, 1.0), s)
+    c1 = p1 + d1 * s[..., None]
+    c2 = p2 + d2 * t_c[..., None]
+    return torch.linalg.norm(c1 - c2, dim=-1)
 
 #####################################################################
 ###=========================jit functions=========================###

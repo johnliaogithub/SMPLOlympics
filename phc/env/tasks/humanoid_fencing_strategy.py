@@ -85,6 +85,8 @@ class HumanoidFencingStrategy(HumanoidFencingDrills):
         gap = torch.linalg.norm(self._humanoid_root_states_list[0][..., 0:2]
                                 - self._humanoid_root_states_list[1][..., 0:2], dim=-1)
         self._body_contact = gap < self.contact_term_dist
+        if self.body_contact_term:
+            self._body_contact = self._body_contact | self.body_contact()
         # Real match: out-of-bounds, a scored win, body contact, or a fall ends the episode.
         game_done = self.out_bound | self.red_win | self.green_win | self._body_contact
         reset_fn = compute_humanoid_reset_z if (self.step_counter > self.warmup_time or flags.test) else compute_humanoid_reset

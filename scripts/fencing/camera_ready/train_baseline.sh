@@ -10,11 +10,11 @@
 #     ends the bout, +-1 touch outcome, -1 for contact / own out-of-bounds / own fall, soft contact and
 #     time penalties, 0.05 x offense-only dense reward. The first camera-ready baseline (cr_flat_s0,
 #     original SMPLOlympics reward) learned to shove for the strike term instead of fencing.
-#   bash scripts/fencing/camera_ready/train_baseline.sh <seed> [match|original]     # rerun to resume
+#   bash scripts/fencing/camera_ready/train_baseline.sh <seed> [match|original|original_bc]     # rerun to resume
 export LD_LIBRARY_PATH=/pub0/johnliao/miniconda3/envs/isaac/lib:$LD_LIBRARY_PATH
 cd /pub0/johnliao/SMPLOlympics-cr
 mkdir -p /tmp/j73liao
-SEED="${1:?usage: $0 <seed> [match|original]}"
+SEED="${1:?usage: $0 <seed> [match|original|original_bc]}"
 VARIANT="${2:-match}"
 case "$VARIANT" in
   # plan item 4 (R3 (c)): our match reward + the shaping every drill shares (posture, free arm back)
@@ -23,7 +23,10 @@ case "$VARIANT" in
   # plan item 5 (R3 (b)): SMPLOlympics reward unchanged, our bout rules
   original) EXP_NAME=${EXP_NAME_OVERRIDE:-cr_flato_s${SEED}}
             VAR_ARGS=(+env.bout_reward=original) ;;
-  *) echo "variant must be match or original"; exit 1 ;;
+  # item 5 rerun (2026-12-31): same, plus real body contact (ENV_AUDIT E11) ends the bout
+  original_bc) EXP_NAME=${EXP_NAME_OVERRIDE:-cr_flatoc_s${SEED}}
+            VAR_ARGS=(+env.bout_reward=original +env.body_contact_term=True) ;;
+  *) echo "variant must be match, original or original_bc"; exit 1 ;;
 esac
 OUT=output/HumanoidIm/${EXP_NAME}
 LATEST=$(ls ${OUT}/Humanoid_[0-9]*.pth 2>/dev/null | grep -v "_op\.pth" | sort -V | tail -1)
