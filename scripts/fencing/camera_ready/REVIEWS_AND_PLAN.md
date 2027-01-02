@@ -112,3 +112,15 @@ vs paper flat (unchanged by the rule): 0.34 / 0.50 / 0.83.
 Splits (s2 drills ckpt 14k / 22k vs f0,f1,f2): 14k 0.38/0.34/0.85; 22k 0.97/0.60/0.96 (final s2: 0.99/0.21/0.97).
 Motion (240-step bouts): flatoc now upright (spine_up 0.98-0.99), scores (9-22 touches/min), en garde 0%, stance split
 <= 0.14 m; jerk flat 9/329/22 vs strategy 172/106/133 -> no smoothness claim. Ours: en garde 7-10%, split 0.25-0.47 m.
+
+## Mocap evaluation (2027-01-02; scripts/fencing/camera_ready/mocap/)
+Mocap `sample_data/fencing_all.pkl`: 38 clips, 20 fps, ~17 min. Sessions 001-010 = aria01 + aria02 are TWO FENCERS BOUTING
+EACH OTHER in a shared frame (gap median 2.4 m, 1.2-4 m; facing each other; correlated distance-keeping), aria03 =
+bystander. 11-14 have aria01 + aria03 only. aria01 right-handed; aria02 ambiguous. Video: output/camera_ready/mocap/03_fencing-006_pair.mp4.
+AMP-style discriminator (amp_eval.py; h2h bouts s_i vs flatoc_i recorded with +env.h2h_dump; FK of both through the same
+skeleton; mirror-augmented; per-method MLP, group 5-fold): **saturates** — AUC 1.000 for every seed of both methods.
+Controls OK (mocap vs mocap 0.44, fencers vs bystanders 0.99). Single-frame pose alone also gives 1.000; no single joint
+> 0.83 (legs match mocap within ~2 cm -> not a conversion bug). k-NN precision/recall vs half the mocap (human-vs-human
+reference 0.80 / 0.79): strategy pooled 0.24 / 0.054, flat pooled 0.27 / 0.051 -> no difference, both far from human,
+and noisy (an earlier run with a different reference sample suggested 0.096 vs 0.007 recall; not robust, don't use).
+Conclusion: the mocap discriminator does not separate the methods. Next: interpretable stats vs mocap, or soften "human-like".

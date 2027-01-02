@@ -65,6 +65,8 @@ def main(cfg_hydra: DictConfig) -> None:
         frames, first_end = [], None
     # side 2 without video: motion metrics of agent 0's first bout, as eval_motion.py does for the baseline
     M = MotionMetrics(task) if (side == 2 and not vid) else None
+    dump_path = e.get("h2h_dump", None)
+    dump = {"rot0": [], "rot1": [], "root0": [], "root1": [], "done": []} if dump_path else None
     with torch.no_grad():
         for t in range(T):
             obs = torch.clamp(task.obs_buf, -5.0, 5.0)
@@ -100,6 +102,11 @@ def main(cfg_hydra: DictConfig) -> None:
             done = task.reset_buf.bool()
             if t < 2:          # first steps after the initial reset are not real bouts
                 done[:] = False
+            if dump is not None:   # per-step global body rotations + root position of both agents (mocap eval)
+                for a_i in range(2):
+                    dump[f"rot{a_i}"].append(task._rigid_body_rot_list[a_i].half().cpu())
+                    dump[f"root{a_i}"].append(task._humanoid_root_states_list[a_i][:, 0:3].cpu())
+                dump["done"].append(done.cpu())
             if M is not None:
                 M.update()
                 M.end_bouts(done)
@@ -146,6 +153,12 @@ def main(cfg_hydra: DictConfig) -> None:
         compose([frames[i] for i in idx], [cap(i) for i in idx], f"output/paper/figures/filmstrip_{vid}.png")
         print(f"[h2h] video output/paper/video/{vid}.mp4, first bout ends at step {first_end}")
         return
+    if dump is not None:
+        os.makedirs(os.path.dirname(dump_path) or ".", exist_ok=True)
+        torch.save({**{k: torch.stack(v, 1) for k, v in dump.items()}, "side": side, "dt": task.dt,
+                   "strategy": e.h2h_strategy_checkpoint, "flat": e.h2h_flat_checkpoint,
+                   "body_names": task._body_names}, dump_path)
+        print(f"[h2h] dumped {dump_path}")
     if M is not None:
         row = {"tag": e.h2h_tag, "method": "strategy", "checkpoint": e.h2h_strategy_checkpoint,
                "steps_per_bout": T, **M.summary()}
