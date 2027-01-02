@@ -1,0 +1,77 @@
+diff --git a/phc/env/tasks/humanoid.py b/phc/env/tasks/humanoid.py
+index 986b5b2..bb53e6c 100644
+--- a/phc/env/tasks/humanoid.py
++++ b/phc/env/tasks/humanoid.py
+@@ -824,6 +824,9 @@ class Humanoid(BaseTask):
+                 self.humanoid_shapes = torch.vstack(self.humanoid_shapes).to(self.device)
+             else:
+                 gender_beta, asset_file_real = self._create_smpl_humanoid_xml([0], robot, None, 0)[0]
++                if 'load_from_xml' in self.cfg.robot.asset and self.cfg.robot.asset.load_from_xml == True:   # ported from SMPLOlympics (fencing humanoid)
++                    asset_root = "./"
++                    asset_file_real = asset_file
+                 sk_tree = SkeletonTree.from_mjcf(asset_file_real)
+ 
+                 humanoid_asset = self.gym.load_asset(self.sim, asset_root, asset_file_real, asset_options)
+@@ -1025,6 +1028,8 @@ class Humanoid(BaseTask):
+                     
+             props = self.gym.get_actor_rigid_shape_properties(env_ptr, humanoid_handle)
+ 
++            if len(props) > len(filter_ints):   # fencing humanoid: 2 sword meshes on R_Hand (as in SMPLOlympics)
++                filter_ints = filter_ints + [0] * (len(props) - len(filter_ints))
+             assert (len(filter_ints) == len(props))
+             for p_idx in range(len(props)):
+                 props[p_idx].filter = filter_ints[p_idx]
+diff --git a/phc/learning/im_amp_players.py b/phc/learning/im_amp_players.py
+index cc0cbea..93c258e 100644
+--- a/phc/learning/im_amp_players.py
++++ b/phc/learning/im_amp_players.py
+@@ -21,7 +21,9 @@ import time
+ from smpl_sim.smpllib.smpl_eval import compute_metrics_lite
+ from rl_games.common.tr_helpers import unsqueeze_obs
+ 
+-COLLECT_Z = False
++import os
++COLLECT_Z = os.environ.get('PULSE_DUMP') is not None   # eval recorder (camera-ready mocap eval)
++DUMP = {'rot': [], 'root': [], 'term': []}
+ 
+ class IMAMPPlayerContinuous(amp_players.AMPPlayerContinuous):
+     def __init__(self, config):
+@@ -87,7 +89,14 @@ class IMAMPPlayerContinuous(amp_players.AMPPlayerContinuous):
+             self.mpjpe.append(info["mpjpe"])
+             self.gt_pos.append(info["body_pos_gt"])
+             self.pred_pos.append(info["body_pos"])
++            if COLLECT_Z:
++                DUMP['rot'].append(humanoid_env._rigid_body_rot.half().cpu())
++                DUMP['root'].append(humanoid_env._humanoid_root_states[:, 0:3].cpu())
++                DUMP['term'].append(termination_state.cpu())
+             if COLLECT_Z: self.zs.append(info["z"])
++            if COLLECT_Z:
++                if not hasattr(self, 'zs_all_steps'): self.zs_all_steps = []
++                self.zs_all_steps.append(info['z'].cpu())
+             self.curr_stpes += 1
+ 
+             if self.curr_stpes >= curr_max or self.terminate_state.sum() == humanoid_env.num_envs:
+@@ -100,7 +109,7 @@ class IMAMPPlayerContinuous(amp_players.AMPPlayerContinuous):
+                 try:
+                     assert(all_mpjpe.shape[0] == curr_max or self.terminate_state.sum() == humanoid_env.num_envs) # Max should be the same as the number of frames in the motion.
+                 except:
+-                    import ipdb; ipdb.set_trace()
++                    pass   # (was ipdb.set_trace)
+                     print('??')
+ 
+                 all_mpjpe = [all_mpjpe[: (i - 1), idx].mean() for idx, i in enumerate(humanoid_env._motion_lib.get_motion_num_steps())] # -1 since we do not count the first frame. 
+@@ -162,7 +171,13 @@ class IMAMPPlayerContinuous(amp_players.AMPPlayerContinuous):
+                         zs_dump = {k: zs_all[idx].cpu().numpy() for idx, k in enumerate(humanoid_env._motion_lib._motion_data_keys)}
+                         joblib.dump(zs_dump, osp.join(self.config['network_path'], "zs_run.pkl"))
+                     
+-                    import ipdb; ipdb.set_trace()
++                    if COLLECT_Z:
++                        torch.save({'rot': torch.stack(DUMP['rot'], 1), 'root': torch.stack(DUMP['root'], 1),
++                                    'term': torch.stack(DUMP['term'], 1), 'z': torch.stack(self.zs_all_steps, 1) if hasattr(self, 'zs_all_steps') else None,
++                                    'keys': list(humanoid_env._motion_lib._motion_data_keys), 'terminated': terminate_hist[:humanoid_env._motion_lib._num_unique_motions],
++                                    'num_steps': humanoid_env._motion_lib.get_motion_num_steps().cpu(), 'dt': humanoid_env.dt}, os.environ['PULSE_DUMP'])
++                        print('[dump]', os.environ['PULSE_DUMP'])
++                    return
+ 
+                     # joblib.dump(np.concatenate(self.zs_all[: humanoid_env._motion_lib._num_unique_motions]), osp.join(self.config['network_path'], "zs.pkl"))
+ 

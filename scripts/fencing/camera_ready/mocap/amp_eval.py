@@ -75,6 +75,24 @@ for k, v in d.items():
     (moc if fen else bys).append(wnd); (moc_grp if fen else bys_grp).append(np.full(len(wnd), sess))
 moc, moc_grp = np.concatenate(moc), np.concatenate(moc_grp)
 bys, bys_grp = np.concatenate(bys), np.concatenate(bys_grp)
+raw_moc, raw_moc_grp = moc, moc_grp
+# AMP_REF=tracked: the human reference is the mocap as reproduced in our simulator by PULSE (same body, sword, physics),
+# using each clip up to 1 s before the tracker lost it (PHC criterion: mean joint error > 0.5 m).
+REF = os.environ.get('AMP_REF', 'raw')
+if REF == 'tracked':
+    T = torch.load(os.environ.get('AMP_TRACKED', 'output/camera_ready/mocap/tracked/tracked_fencing.pt'))
+    fen_keys = {k for k, v in d.items() if is_fencer(v)[0]}
+    moc, moc_grp, bys, bys_grp = [], [], [], []
+    rot_t, root_t, term_t = T['rot'].float().numpy(), T['root'].numpy(), T['term'].numpy()
+    for i, k in enumerate(T['keys']):
+        n = int(T['num_steps'][i]); t = np.flatnonzero(term_t[i]); end = (int(t[0]) - 30) if len(t) else n
+        if end < 60: continue
+        p = resample(fk(rot_t[i, :end], root_t[i, :end]), round(1 / float(T['dt'])))
+        w = windows(p); sess = int(k.split('fencing-')[1][:3])
+        (moc if k in fen_keys else bys).append(w); (moc_grp if k in fen_keys else bys_grp).append(np.full(len(w), sess))
+    moc, moc_grp = np.concatenate(moc), np.concatenate(moc_grp)
+    bys, bys_grp = np.concatenate(bys), np.concatenate(bys_grp)
+    print(f'TRACKED reference: fencer windows {len(moc)} ({len(np.unique(moc_grp))} sessions), bystander windows {len(bys)}')
 print(f'mocap fencer windows {len(moc)} ({len(np.unique(moc_grp))} sessions), bystander windows {len(bys)}')
 
 # ---------- sim dumps ----------
@@ -149,6 +167,8 @@ results = {}
 half = np.isin(moc_grp, np.unique(moc_grp)[::2])
 results['control: mocap vs mocap (other sessions)'] = auc_split(moc[half], moc_grp[half], moc[~half], moc_grp[~half]) + (None, None)
 results['control: mocap fencers vs mocap bystanders'] = auc_split(moc, moc_grp, bys, bys_grp) + prec_recall(moc, bys)
+if REF == 'tracked':
+    results['control: tracked fencers vs RAW mocap fencers'] = auc_split(moc, moc_grp, raw_moc, raw_moc_grp + 100) + prec_recall(moc, raw_moc)
 for name in sorted(methods):
     w, g = methods[name]
     results[name] = auc_split(moc, moc_grp, w, g) + prec_recall(moc, w)
@@ -160,4 +180,4 @@ for fam in ('strategy', 'flat'):
 print(f"\n{'':45s} {'AUC':>12s} {'precision':>10s} {'recall':>8s}")
 for k, (a, s, p, r) in results.items():
     print(f"{k:45s} {a:6.3f}+-{s:.3f} {p if p is not None else float('nan'):10.3f} {r if r is not None else float('nan'):8.3f}")
-json.dump(results, open(f'output/camera_ready/mocap/amp_eval_{FEAT}_W{W}.json', 'w'), indent=1)
+json.dump(results, open(f'output/camera_ready/mocap/amp_eval_{REF}_{FEAT}_W{W}.json', 'w'), indent=1)

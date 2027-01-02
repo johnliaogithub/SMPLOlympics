@@ -121,6 +121,7 @@ class HumanoidZ(humanoid.Humanoid):
                     
             else:
                 actions_z = project_to_norm(actions_z, self.cfg['env'].get("embedding_norm", 5), self.distill_z_type)
+            self._last_z = actions_z.detach()     # latent fed to the PULSE decoder (read by the mocap eval; no effect on sim)
 
            
             if self.z_all:

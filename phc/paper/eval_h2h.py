@@ -107,6 +107,8 @@ def main(cfg_hydra: DictConfig) -> None:
                     dump[f"rot{a_i}"].append(task._rigid_body_rot_list[a_i].half().cpu())
                     dump[f"root{a_i}"].append(task._humanoid_root_states_list[a_i][:, 0:3].cpu())
                 dump["done"].append(done.cpu())
+                if getattr(task, "_last_z", None) is not None:
+                    dump.setdefault("z0", []).append(task._last_z[:N].cpu()); dump.setdefault("z1", []).append(task._last_z[N:].cpu())
             if M is not None:
                 M.update()
                 M.end_bouts(done)

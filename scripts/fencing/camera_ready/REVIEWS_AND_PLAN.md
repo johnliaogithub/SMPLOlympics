@@ -124,3 +124,18 @@ Controls OK (mocap vs mocap 0.44, fencers vs bystanders 0.99). Single-frame pose
 reference 0.80 / 0.79): strategy pooled 0.24 / 0.054, flat pooled 0.27 / 0.051 -> no difference, both far from human,
 and noisy (an earlier run with a different reference sample suggested 0.096 vs 0.007 recall; not robust, don't use).
 Conclusion: the mocap discriminator does not separate the methods. Next: interpretable stats vs mocap, or soften "human-like".
+
+## PULSE-tracked mocap as the human reference (2027-01-02; see mocap/README.md)
+Tracking (PHC criterion, fencing humanoid): bystanders 14/15 clips fully; fencers 4/23 fully, mean 49% of each clip
+before failure (~5.5 min of tracked fencing). MPJPE on successful clips 85 mm (plain SMPL body: 71 mm). Run-to-run
+success varies (22 vs 18/38 on two runs with the plain body).
+Joint space (amp_eval.py AMP_REF=tracked): classifier AUC still 1.000 for both methods (tracked vs raw mocap 0.998).
+k-NN vs half the tracked-human sessions, 10 resamples: recall (coverage) strategy 0.147+-0.033 vs flat 0.076+-0.037
+(strategy higher in 9/10; per seed pair 0.045/0.017, 0.175/0.058, 0.054/0.008); precision 0.33 both; human-half
+reference 0.76/0.68; bystander 0.85/0.06.
+Latent space (latent_eval.py, decoder-input latents): Frechet distance to tracked human, W=1: strategy 5.7 vs flat 7.9
+(closer 10/10; per seed 5.7/11.8, 7.4/7.3, 8.4/8.7), W=10: 64 vs 98; human-half reference 0.26 (W=1), bystander 4.0.
+Precision strategy 0.043 vs flat 0.001 (every seed). Latent recall noisy (flat 0.21+-0.15) -> not used. AUC 1.000 both.
+Latent norms similar for all (median 4-6) -> not an out-of-range-latent effect.
+Reading: both far from human (a standing bystander is closer than either); ours consistently closer than the flat
+baseline (joint coverage ~2x, latent Frechet lower, latent precision 4% vs 0.1%), one seed pair ~tied.
