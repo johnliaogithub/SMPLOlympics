@@ -97,3 +97,18 @@ vs the paper's old flat (paper_flat_s0): ours touch share s0 0.33, s1 0.47, s2 0
 Sanity: paper checkpoints through the new launcher reproduce paper (0.79 / 0.18).
 Motion (240-step bouts): flat item 5 spine_up 0.83/0.55/0.91, en garde 0%, stance split <=0.06 m;
 strategy spine_up 0.95-0.98, en garde 7-9%, split 0.25-0.47 m; jerk strategy 172/108/135 vs flat 188/531/78.
+
+## Eval results with real body-contact rule (2027-01-02, queue_evalbc.sh @ 7a205d2; tags cr_bc_*)
+Baseline = cr_flatoc_s{0,1,2} (SMPLOlympics reward, our rules + body_contact_term, 40k epochs). Both sides agree within 1 pt.
+Share of touches (ours / (ours+flat)), strategy s (rows) vs flat f (cols):
+| | f0 | f1 | f2 |
+|---|---|---|---|
+| s0 | 0.17 | 0.11 | 0.88 |
+| s1 | 0.66 | 0.59 | 0.95 |
+| s2 | 0.99 | 0.21 | 0.97 |
+Mean over 9: share 0.61 +- 0.36 (std over pairs); ours touch 0.48, flat touch 0.23, contact endings 0.17
+(s0 vs f1/f2: 54-59%), falls/OOB <= 8%. We win 6 of 9 pairings.
+vs paper flat (unchanged by the rule): 0.34 / 0.50 / 0.83.
+Splits (s2 drills ckpt 14k / 22k vs f0,f1,f2): 14k 0.38/0.34/0.85; 22k 0.97/0.60/0.96 (final s2: 0.99/0.21/0.97).
+Motion (240-step bouts): flatoc now upright (spine_up 0.98-0.99), scores (9-22 touches/min), en garde 0%, stance split
+<= 0.14 m; jerk flat 9/329/22 vs strategy 172/106/133 -> no smoothness claim. Ours: en garde 7-10%, split 0.25-0.47 m.
